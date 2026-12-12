@@ -1,0 +1,274 @@
+const EmergencyIncident = require('../models/EmergencyIncident');
+const IncidentEvent = require('../models/IncidentEvent');
+const TrustedContact = require('../models/TrustedContact');
+const ResponderProfile = require('../models/ResponderProfile');
+const Notification = require('../models/Notification');
+const { rankResponder, MAX_RADIUS_METERS } = require('./rankingService');
+const { transitionIncidentState } = require('./lifecycleService');
+const { emitToUser, emitToIncident, emitToAdmins } = require('../sockets/socketServer');
+
+const DEFAULT_TOP_N = 5;
+
+/**
+ * Notify active trusted contacts in priority order (PRD W5)
+ * and transition SOS_TRIGGERED -> ALERTS_SENT.
+ */
+const notifyTrustedContacts = async (incidentId) => {
+  const incident = await EmergencyIncident.findById(incidentId);
+  if (!incident) return { success: false, reason: 'INCIDENT_NOT_FOUND' };
+  if (incident.status !== 'SOS_TRIGGERED') {
+    return { success: false, reason: `INVALID_STATUS_${incident.status}` };
+  }
+
+  const contacts = await TrustedContact.find({
+    userId: incident.userId,
+    active: true,
+  }).sort({ priorityOrder: 1 });
+
+  const notificationDocs = contacts.map((contact) => ({
+    incidentId: incident._id,
+    recipientType: 'trustedContact',
+    recipientId: contact._id,
+    channel: contact.notificationPreference || 'socket',
+    type: 'sos_alert_contact',
+    status: contact.phone || contact.email ? 'sent' : 'failed',
+    metadata: {
+      contactName: contact.name,
+      relationship: contact.relationship,
+      priorityOrder: contact.priorityOrder,
+    },
+  }));
+
+  if (notificationDocs.length > 0) {
+    await Notification.insertMany(notificationDocs);
+  }
+
+  const transition = await transitionIncidentState(incident._id.toString(), {
+    toStatus: 'ALERTS_SENT',
+    eventType: 'alerts_sent',
+    actorType: 'system',
+    metadata: {
+      contactCount: contacts.length,
+      skipped: contacts.length === 0,
+      contactsNotified: contacts.map((c) => ({
+        contactId: c._id.toString(),
+        name: c.name,
+        priorityOrder: c.priorityOrder,
+        channel: c.notificationPreference,
+      })),
+    },
+  });
+
+  if (transition.success) {
+    emitToIncident(incident._id, 'sos:status-update', {
+      incidentId: incident._id.toString(),
+      status: 'ALERTS_SENT',
+    });
+    emitToAdmins('admin:incident-update', {
+      incidentId: incident._id.toString(),
+      status: 'ALERTS_SENT',
+    });
+  }
+
+  return {
+    success: transition.success,
+    incident: transition.incident,
+    contactsCount: contacts.length,
+    notifications: notificationDocs,
+  };
+};
+
+/**
+ * Discover and rank nearby verified+available responders, record respondersNotified +
+ * responder_notified IncidentEvents with score breakdowns (PRD §14.5), and transition
+ * ALERTS_SENT -> RESPONDER_SEARCHING.
+ */
+const discoverAndNotifyResponders = async (
+  incidentId,
+  { radiusMeters = MAX_RADIUS_METERS, limit = DEFAULT_TOP_N, isEscalation = false } = {}
+) => {
+  const incident = await EmergencyIncident.findById(incidentId);
+  if (!incident) return { success: false, candidates: [] };
+
+  const alreadyNotifiedSet = new Set(
+    (incident.respondersNotified || []).map((r) => r.responderId?.toString())
+  );
+
+  let rankedCandidates = [];
+
+  if (incident.locationAvailable && incident.location?.coordinates?.length === 2) {
+    const [longitude, latitude] = incident.location.coordinates;
+
+    const busyResponderUserIds = await EmergencyIncident.distinct('primaryResponderId', {
+      status: { $in: ['RESPONDER_ASSIGNED', 'EN_ROUTE', 'RESPONDER_REACHED'] },
+      primaryResponderId: { $ne: null },
+    });
+
+    const responders = await ResponderProfile.aggregate([
+      {
+        $geoNear: {
+          near: { type: 'Point', coordinates: [longitude, latitude] },
+          distanceField: 'distanceMeters',
+          maxDistance: radiusMeters,
+          query: {
+            verificationStatus: 'verified',
+            availability: 'available',
+            userId: { $nin: [...busyResponderUserIds, incident.userId] },
+          },
+          spherical: true,
+        },
+      },
+    ]);
+
+    rankedCandidates = responders
+      .map((responder) => {
+        const ranking = rankResponder(responder, responder.distanceMeters, radiusMeters);
+        return {
+          responderId: responder._id,
+          userId: responder.userId,
+          distanceMeters: responder.distanceMeters,
+          priorityScore: ranking.priorityScore,
+          breakdown: ranking.breakdown,
+          explanation: ranking.explanation,
+        };
+      })
+      .filter((c) => !alreadyNotifiedSet.has(c.userId.toString()))
+      .sort((a, b) => b.priorityScore - a.priorityScore)
+      .slice(0, limit);
+  }
+
+  const now = new Date();
+  if (rankedCandidates.length > 0) {
+    const newEntries = rankedCandidates.map((c) => ({
+      responderId: c.userId,
+      priorityScore: c.priorityScore,
+      notifiedAt: now,
+    }));
+
+    await EmergencyIncident.findByIdAndUpdate(incident._id, {
+      $push: { respondersNotified: { $each: newEntries } },
+    });
+
+    await IncidentEvent.insertMany(
+      rankedCandidates.map((c) => ({
+        incidentId: incident._id,
+        eventType: 'responder_notified',
+        actorType: 'system',
+        metadata: {
+          responderProfileId: c.responderId.toString(),
+          responderUserId: c.userId.toString(),
+          distanceMeters: Math.round(c.distanceMeters),
+          priorityScore: c.priorityScore,
+          breakdown: c.breakdown,
+          explanation: c.explanation,
+          isEscalation,
+        },
+      }))
+    );
+
+    await Notification.insertMany(
+      rankedCandidates.map((c) => ({
+        incidentId: incident._id,
+        recipientType: 'responder',
+        recipientId: c.userId,
+        channel: 'socket',
+        type: isEscalation ? 'sos_alert_escalated' : 'sos_alert',
+        status: 'sent',
+        metadata: {
+          category: incident.category,
+          distanceMeters: Math.round(c.distanceMeters),
+          priorityScore: c.priorityScore,
+        },
+      }))
+    );
+  }
+
+  let updatedIncident = await EmergencyIncident.findById(incident._id);
+  if (updatedIncident && updatedIncident.status === 'ALERTS_SENT') {
+    const transition = await transitionIncidentState(incident._id.toString(), {
+      toStatus: 'RESPONDER_SEARCHING',
+      eventType: 'responder_search_started',
+      actorType: 'system',
+      metadata: {
+        radiusMeters,
+        notifiedCount: rankedCandidates.length,
+      },
+    });
+    if (transition.success) {
+      updatedIncident = transition.incident;
+      emitToIncident(incident._id, 'sos:status-update', {
+        incidentId: incident._id.toString(),
+        status: 'RESPONDER_SEARCHING',
+      });
+      emitToAdmins('admin:incident-update', {
+        incidentId: incident._id.toString(),
+        status: 'RESPONDER_SEARCHING',
+      });
+    }
+  }
+
+  for (const c of rankedCandidates) {
+    emitToUser(c.userId, 'sos:alert', {
+      incidentId: incident._id.toString(),
+      category: incident.category,
+      distance: Math.round(c.distanceMeters),
+      priorityScore: c.priorityScore,
+      explanation: c.explanation,
+      isEscalation,
+    });
+  }
+
+  return {
+    success: true,
+    incident: updatedIncident,
+    candidates: rankedCandidates,
+  };
+};
+
+/**
+ * Full post-SOS dispatch pipeline: SOS_TRIGGERED -> ALERTS_SENT -> RESPONDER_SEARCHING.
+ */
+const dispatchIncident = async (incidentId) => {
+  const contactResult = await notifyTrustedContacts(incidentId);
+  if (!contactResult.success) {
+    return { success: false, contactResult, discoveryResult: null };
+  }
+  const discoveryResult = await discoverAndNotifyResponders(incidentId);
+  return {
+    success: true,
+    incident: discoveryResult.incident,
+    contactsCount: contactResult.contactsCount,
+    candidates: discoveryResult.candidates,
+  };
+};
+
+/**
+ * Record cancellation/resolution notifications for already-notified participants.
+ */
+const notifyIncidentClosed = async (incident, type, metadata = {}) => {
+  const docs = [];
+  for (const r of incident.respondersNotified || []) {
+    if (r.responderId) {
+      docs.push({
+        incidentId: incident._id,
+        recipientType: 'responder',
+        recipientId: r.responderId,
+        channel: 'socket',
+        type,
+        status: 'sent',
+        metadata,
+      });
+    }
+  }
+  if (docs.length > 0) {
+    await Notification.insertMany(docs);
+  }
+};
+
+module.exports = {
+  notifyTrustedContacts,
+  discoverAndNotifyResponders,
+  dispatchIncident,
+  notifyIncidentClosed,
+  DEFAULT_TOP_N,
+};

@@ -1,0 +1,16 @@
+{
+  "name": "guardiangrid-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GuardianGrid — Intelligent Real-Time Emergency Response & Personal Safety Network",
+  "scripts": {
+    "start:backend": "npm --prefix backend start",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:admin": "npm --prefix admin run dev",
+    "test:backend": "npm --prefix backend test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
