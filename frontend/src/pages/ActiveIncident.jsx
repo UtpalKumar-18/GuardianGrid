@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import {
   Shield, AlertTriangle, MapPin, History, ArrowLeft, ShieldAlert,
   Navigation, UserCheck, Activity, PhoneCall, Loader2, CheckSquare,
-  XCircle, CheckCircle2, Wifi, WifiOff,
+  XCircle, CheckCircle2, Wifi, WifiOff, Star, Flag,
 } from 'lucide-react';
 import LeafletMap from '../components/LeafletMap';
 import { useAuth } from '../context/AuthContext';
@@ -174,6 +174,15 @@ export default function ActiveIncident() {
   const [resolutionNote, setResolutionNote] = useState('');
   const [showResolveBox, setShowResolveBox] = useState(false);
 
+  // Step 5 — Rating & Report state
+  const [feedbackStatus, setFeedbackStatus] = useState({ hasRated: false, myRating: null, hasReported: false, myReport: null });
+  const [ratingScore, setRatingScore] = useState(5);
+  const [ratingComment, setRatingComment] = useState('');
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportReason, setReportReason] = useState('misconduct');
+  const [reportDetails, setReportDetails] = useState('');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+
   const lastLocPushRef = useRef(0);
   const socketRef = useRef(null);
 
@@ -199,6 +208,22 @@ export default function ActiveIncident() {
   useEffect(() => {
     fetchIncident(false);
   }, [fetchIncident]);
+
+  const fetchFeedback = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/incidents/${id}/feedback`);
+      const data = await res.json();
+      if (res.ok) setFeedbackStatus(data);
+    } catch {
+      // Non-fatal
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (incident && user) {
+      fetchFeedback();
+    }
+  }, [incident?.status, user?._id, fetchFeedback]);
 
   const status = incident?.status;
   const isActive = Boolean(status && !TERMINAL_STATES.includes(status));
@@ -382,6 +407,52 @@ export default function ActiveIncident() {
     }
   };
 
+  const handleSubmitRating = async (e) => {
+    e.preventDefault();
+    setActionError('');
+    setFeedbackMessage('');
+    setActionLoading(true);
+    try {
+      const res = await fetch(`/api/incidents/${id}/rate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ score: ratingScore, comment: ratingComment }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to submit rating');
+      setFeedbackMessage('Thank you! Your responder rating has been recorded.');
+      await Promise.all([fetchFeedback(), fetchIncident(true)]);
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleSubmitReport = async (e) => {
+    e.preventDefault();
+    setActionError('');
+    setFeedbackMessage('');
+    setActionLoading(true);
+    try {
+      const res = await fetch(`/api/incidents/${id}/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reportReason, details: reportDetails }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to submit report');
+      setShowReportModal(false);
+      setReportDetails('');
+      setFeedbackMessage('Safety report submitted for Safety Authority review.');
+      await fetchFeedback();
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
@@ -470,6 +541,13 @@ export default function ActiveIncident() {
           <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{actionError}</span>
+          </div>
+        )}
+
+        {feedbackMessage && (
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{feedbackMessage}</span>
           </div>
         )}
 
@@ -641,6 +719,83 @@ export default function ActiveIncident() {
               ['RESPONDER_ASSIGNED', 'EN_ROUTE', 'RESPONDER_REACHED', 'RESOLVED'].includes(incident.status) && (
                 <ResponderInfoCard responder={responder} status={incident.status} />
               )}
+
+            {/* Step 5 — Post-Resolution Rating & Safety Report */}
+            {incident.status === 'RESOLVED' && isOwner && responder && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-4">
+                <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                  <Star className="w-5 h-5 text-amber-400" />
+                  Rate Responder Performance
+                </h3>
+                {feedbackStatus.hasRated ? (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 space-y-1">
+                    <div className="font-bold">You rated this response {feedbackStatus.myRating?.score}/5 ★</div>
+                    {feedbackStatus.myRating?.comment && (
+                      <div className="text-slate-300">"{feedbackStatus.myRating.comment}"</div>
+                    )}
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitRating} className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRatingScore(star)}
+                          className={`p-2 rounded-lg border transition-colors ${
+                            ratingScore >= star
+                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                              : 'bg-slate-800 border-slate-700 text-slate-500'
+                          }`}
+                        >
+                          <Star className="w-4 h-4 fill-current" />
+                        </button>
+                      ))}
+                      <span className="text-xs text-slate-400 ml-2">{ratingScore}/5</span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={ratingComment}
+                      onChange={(e) => setRatingComment(e.target.value)}
+                      placeholder="Optional feedback on response timeliness and conduct..."
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-slate-100 focus:outline-none focus:border-amber-500 resize-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={actionLoading}
+                      className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      Submit Rating
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {(isOwner || isAssignedResponder) && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                    <Flag className="w-4 h-4 text-rose-400" />
+                    Safety & Conduct Reporting
+                  </div>
+                  <div className="text-xs text-slate-400 mt-0.5">
+                    {feedbackStatus.hasReported
+                      ? `Report submitted (status: ${feedbackStatus.myReport?.status})`
+                      : 'Report misconduct, no-show, or false SOS for Safety Authority review.'}
+                  </div>
+                </div>
+                {!feedbackStatus.hasReported && (
+                  <button
+                    onClick={() => setShowReportModal(true)}
+                    className="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-bold shrink-0"
+                  >
+                    Report Issue
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-6">
@@ -732,6 +887,59 @@ export default function ActiveIncident() {
           </div>
         </div>
       </main>
+
+      {/* Report Issue Modal */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitReport}
+            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4"
+          >
+            <h3 className="text-lg font-bold text-slate-100">Submit Safety Report</h3>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-400 uppercase">Reason</label>
+              <select
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+              >
+                <option value="misconduct">Misconduct</option>
+                <option value="no_show">Responder No-Show</option>
+                <option value="false_sos">False / Prank SOS</option>
+                <option value="harassment">Harassment</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-400 uppercase">Details</label>
+              <textarea
+                rows={3}
+                maxLength={1000}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Describe what happened..."
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm text-slate-100 focus:outline-none focus:border-rose-500 resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={actionLoading}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold disabled:opacity-50"
+              >
+                {actionLoading ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Cancel SOS Modal */}
       {showCancelModal && (

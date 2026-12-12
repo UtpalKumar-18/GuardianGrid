@@ -490,12 +490,20 @@ export default function ResponderTab() {
                 <div className="text-lg font-bold text-amber-400 mt-1">
                   {profile.totalResponses < 3 ? 'New' : `${profile.reliabilityScore}/100`}
                 </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {profile.avgRating ? `Avg Rating: ${profile.avgRating}/5 ★` : 'No ratings yet'}
+                </div>
               </div>
               <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700/60">
                 <div className="text-xs uppercase font-semibold text-slate-400">Total Responses</div>
                 <div className="text-lg font-bold text-cyan-400 mt-1">
                   {profile.successfulResponses}/{profile.totalResponses}
                   <span className="text-xs text-slate-500 ml-1">completed</span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {profile.avgResponseTimeSeconds !== null && profile.avgResponseTimeSeconds !== undefined
+                    ? `Avg arrival: ${profile.avgResponseTimeSeconds}s`
+                    : 'Avg arrival: —'}
                 </div>
               </div>
             </div>

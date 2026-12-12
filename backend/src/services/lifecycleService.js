@@ -3,6 +3,7 @@ const EmergencyIncident = require('../models/EmergencyIncident');
 const IncidentEvent = require('../models/IncidentEvent');
 const ResponderProfile = require('../models/ResponderProfile');
 const AuditLog = require('../models/AuditLog');
+const { recalculateResponderReputation } = require('./reputationService');
 
 /**
  * Lifecycle & State Machine Service (PRD §13)
@@ -346,6 +347,7 @@ const abandonResponse = async (incidentId, responderUserId, reason = '') => {
     profile.cancellationRate = Number((abandonedCount / newTotal).toFixed(4));
     profile.availability = 'available';
     await profile.save();
+    await recalculateResponderReputation(responderUserId);
   }
 
   return {
@@ -427,6 +429,7 @@ const victimResolveIncident = async (incidentId, userId, resolutionNote = '') =>
         $set: { availability: 'available' },
       }
     );
+    await recalculateResponderReputation(incident.primaryResponderId.toString());
   }
 
   return result;
@@ -547,6 +550,7 @@ const performTransition = async (incidentId, responderUserId, action, extras = {
           $set: { availability: 'available' }, // Auto-set back to available after resolve
         }
       );
+      await recalculateResponderReputation(responderUserId);
     } catch (statsErr) {
       // Non-fatal — log but don't fail the response
       console.warn(`[LifecycleService] Failed to update responder stats for ${responderUserId}:`, statsErr.message);
