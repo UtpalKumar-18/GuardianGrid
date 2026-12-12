@@ -8,7 +8,10 @@
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
     "dev:admin": "npm --prefix admin run dev",
-    "test:backend": "npm --prefix backend test"
+    "test:backend": "npm --prefix backend test",
+    "seed:demo": "npm --prefix backend run seed:demo",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:admin": "npm --prefix admin run build"
   },
   "keywords": [],
   "author": "",
