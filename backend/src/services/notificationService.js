@@ -189,6 +189,10 @@ const discoverAndNotifyResponders = async (
       toStatus: 'RESPONDER_SEARCHING',
       eventType: 'responder_search_started',
       actorType: 'system',
+      updateFields: {
+        escalationTier: 1,
+        lastEscalatedAt: new Date(),
+      },
       metadata: {
         radiusMeters,
         notifiedCount: rankedCandidates.length,

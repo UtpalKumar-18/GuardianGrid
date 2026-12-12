@@ -18,7 +18,7 @@ const TERMINAL_STATES = ['RESOLVED', 'CANCELLED', 'EXPIRED'];
 const VALID_STATE_TRANSITIONS = {
   SOS_TRIGGERED: ['ALERTS_SENT', 'CANCELLED'],
   ALERTS_SENT: ['RESPONDER_SEARCHING', 'CANCELLED'],
-  RESPONDER_SEARCHING: ['RESPONDER_ASSIGNED', 'ESCALATED', 'CANCELLED'],
+  RESPONDER_SEARCHING: ['RESPONDER_ASSIGNED', 'ESCALATED', 'EXPIRED', 'CANCELLED'],
   ESCALATED: ['RESPONDER_SEARCHING', 'RESPONDER_ASSIGNED', 'EXPIRED', 'CANCELLED'],
   RESPONDER_ASSIGNED: ['EN_ROUTE', 'CANCELLED', 'RESPONDER_SEARCHING', 'RESOLVED'],
   EN_ROUTE: ['RESPONDER_REACHED', 'RESOLVED', 'CANCELLED'],
@@ -312,7 +312,7 @@ const abandonResponse = async (incidentId, responderUserId, reason = '') => {
   const previousStatus = incident.status;
   const updatedIncident = await EmergencyIncident.findOneAndUpdate(
     { _id: incidentId, status: previousStatus, primaryResponderId: responderUserId },
-    { $set: { status: 'RESPONDER_SEARCHING', primaryResponderId: null } },
+    { $set: { status: 'RESPONDER_SEARCHING', primaryResponderId: null, lastEscalatedAt: new Date() } },
     { new: true }
   );
 

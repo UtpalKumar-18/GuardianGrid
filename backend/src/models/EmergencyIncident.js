@@ -83,6 +83,14 @@ const emergencyIncidentSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    lastEscalatedAt: {
+      type: Date,
+      default: null,
+    },
+    expiredAt: {
+      type: Date,
+      default: null,
+    },
     resolvedAt: {
       type: Date,
       default: null,

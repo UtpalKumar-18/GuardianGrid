@@ -20,13 +20,16 @@ const {
   notifyIncidentClosed,
 } = require('../services/notificationService');
 const {
+  evaluateSosTriggerAbuse,
+  evaluatePostDispatchCancelAbuse,
+  evaluateResponderAbandonAbuse,
+} = require('../services/abuseService');
+const {
   emitToUser,
   emitToIncident,
   emitToAdmins,
   closeIncidentRoom,
 } = require('../sockets/socketServer');
-
-const SOS_RATE_LIMIT_MAX = Number(process.env.SOS_RATE_LIMIT_MAX) || 3; // Max 3 per 24h before flagging
 
 const sosSchema = z.object({
   category: z
@@ -92,31 +95,8 @@ const createSOS = async (req, res, next) => {
     }
 
     // 3. Abuse Rate-Limiting Check (AC-ABUSE-01 / FR-13)
-    const rolling24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const recent24hCount = await EmergencyIncident.countDocuments({
-      userId,
-      createdAt: { $gte: rolling24h },
-    });
-
-    let abuseFlagged = false;
-    if (recent24hCount >= SOS_RATE_LIMIT_MAX) {
-      abuseFlagged = true;
-      // Set abuseFlag on User document
-      await User.findByIdAndUpdate(userId, { abuseFlag: true });
-      // Log suspicious frequency to AuditLogs
-      await AuditLog.create({
-        actorType: 'user',
-        actorId: userId,
-        action: 'user.sos_rate_limit_flagged',
-        targetType: 'EmergencyIncident',
-        metadata: {
-          recent24hCount,
-          threshold: SOS_RATE_LIMIT_MAX,
-          note: 'Excessive SOS frequency flagged for admin review',
-        },
-      });
-      console.warn(`[Abuse Warning] User ${userId} exceeded 24h SOS limit (${recent24hCount + 1}). Flagged for admin review.`);
-    }
+    const abuseEval = await evaluateSosTriggerAbuse(userId);
+    const abuseFlagged = abuseEval.flagged;
 
     // 4. Location Parsing (AC-SOS-02)
     let locationAvailable = false;
@@ -161,7 +141,10 @@ const createSOS = async (req, res, next) => {
         eventType: 'sos_rate_limit_flagged',
         actorType: 'system',
         actorId: userId,
-        metadata: { recent24hCount: recent24hCount + 1, threshold: SOS_RATE_LIMIT_MAX },
+        metadata: {
+          recent24hCount: abuseEval.recent24hCount + 1,
+          threshold: abuseEval.threshold,
+        },
       });
     }
 
@@ -592,6 +575,9 @@ const cancelIncidentEndpoint = async (req, res, next) => {
     if (!result.success) {
       return res.status(result.statusCode).json({ error: result.error });
     }
+    if (result.event?.metadata?.alertsAlreadySent) {
+      await evaluatePostDispatchCancelAbuse(req.user.userId);
+    }
     await notifyIncidentClosed(result.incident, 'sos_cancelled', {
       reason: result.incident.cancellationReason,
     });
@@ -628,6 +614,7 @@ const abandonIncidentEndpoint = async (req, res, next) => {
     if (!result.success) {
       return res.status(result.statusCode).json({ error: result.error });
     }
+    await evaluateResponderAbandonAbuse(req.user.userId);
     // Re-notify nearby/backup responders immediately
     await discoverAndNotifyResponders(result.incident._id.toString());
     emitToIncident(req.params.id, 'sos:status-update', {
