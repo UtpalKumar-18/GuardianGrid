@@ -175,6 +175,7 @@ export default function ActiveIncident() {
   const [showResolveBox, setShowResolveBox] = useState(false);
 
   const lastLocPushRef = useRef(0);
+  const socketRef = useRef(null);
 
   const fetchIncident = useCallback(async (silent = false) => {
     try {
@@ -205,17 +206,27 @@ export default function ActiveIncident() {
   // Scoped Socket.io connection while incident is active (PRD NFR-5 / §23)
   useEffect(() => {
     if (!incident || !isActive) {
+      socketRef.current = null;
       setSocketConnected(false);
       return;
     }
 
     const socket = acquireSocket();
+    socketRef.current = socket;
 
     const joinRoom = () => {
-      setSocketConnected(true);
-      socket.emit('incident:join', { incidentId: id });
-      // Re-fetch full REST state on reconnect so no updates were missed (PRD §31)
-      fetchIncident(true);
+      socket.emit('incident:join', { incidentId: id }, (ack) => {
+        if (ack && !ack.ok) {
+          setSocketConnected(false);
+          if (ack.code === 'INCIDENT_CLOSED') {
+            fetchIncident(true);
+          }
+          return;
+        }
+        setSocketConnected(true);
+        // Re-fetch full REST state on reconnect so no updates were missed (PRD §31)
+        fetchIncident(true);
+      });
     };
 
     const onDisconnect = () => setSocketConnected(false);
@@ -250,6 +261,7 @@ export default function ActiveIncident() {
     socket.on('sos:escalated', onRefreshEvent);
     socket.on('sos:resolved', onRefreshEvent);
     socket.on('sos:cancelled', onRefreshEvent);
+    socket.on('sos:expired', onRefreshEvent);
     socket.on('sos:location-update', onLocationUpdate);
 
     return () => {
@@ -261,7 +273,9 @@ export default function ActiveIncident() {
       socket.off('sos:escalated', onRefreshEvent);
       socket.off('sos:resolved', onRefreshEvent);
       socket.off('sos:cancelled', onRefreshEvent);
+      socket.off('sos:expired', onRefreshEvent);
       socket.off('sos:location-update', onLocationUpdate);
+      socketRef.current = null;
       releaseSocket();
       setSocketConnected(false);
     };
@@ -281,14 +295,19 @@ export default function ActiveIncident() {
         const now = Date.now();
         if (now - lastLocPushRef.current < 5000) return;
         lastLocPushRef.current = now;
+        const point = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        };
+        if (socketRef.current?.connected) {
+          socketRef.current.emit('sos:location-update', { incidentId: id, point });
+          return;
+        }
         try {
           await fetch(`/api/incidents/${id}/location`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-            }),
+            body: JSON.stringify(point),
           });
         } catch {
           // Non-fatal

@@ -267,15 +267,19 @@ export default function ResponderTab() {
     if (socket.connected) onConnect();
     socket.on('connect', onConnect);
     socket.on('sos:alert', onAlert);
+    socket.on('sos:escalated', onAlert);
     socket.on('sos:responder-accepted', onAlertClosed);
     socket.on('sos:cancelled', onAlertClosed);
+    socket.on('sos:expired', onAlertClosed);
 
     return () => {
       socket.emit('responder:unlisten');
       socket.off('connect', onConnect);
       socket.off('sos:alert', onAlert);
+      socket.off('sos:escalated', onAlert);
       socket.off('sos:responder-accepted', onAlertClosed);
       socket.off('sos:cancelled', onAlertClosed);
+      socket.off('sos:expired', onAlertClosed);
       releaseSocket();
     };
   }, [profile?.verificationStatus, profile?.availability, fetchIncomingAlerts]);

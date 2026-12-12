@@ -87,6 +87,11 @@ const initSocketServer = (httpServer) => {
           if (typeof ack === 'function') ack({ ok: false, code: 'RESPONDER_NOT_VERIFIED' });
           return;
         }
+        if (profile.availability !== 'available') {
+          socket.leave('responders:available');
+          if (typeof ack === 'function') ack({ ok: false, code: 'RESPONDER_UNAVAILABLE' });
+          return;
+        }
         socket.join('responders:available');
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {

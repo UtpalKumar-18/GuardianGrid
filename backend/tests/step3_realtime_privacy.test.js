@@ -1,6 +1,7 @@
 const http = require('http');
 const request = require('supertest');
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { io: ClientIO } = require('socket.io-client');
 const app = require('../src/app');
@@ -252,5 +253,135 @@ describe('Step 3 — Socket.io Real-Time Coordination & Privacy Expiry (TC-11, T
     expect(responderDetail.status).toBe(200);
     expect(responderDetail.body.incident.locationExpired).toBe(true);
     expect(responderDetail.body.incident.location).toBeUndefined();
+  });
+
+  it('enforces RBAC on admin:join-live and responder:listen, and blocks joins on closed incidents', async () => {
+    const citizen = await registerUser('Citizen', 'cit_rt@ex.com');
+    const responder = await registerUser('Resp', 'resp_rt@ex.com');
+
+    const passwordHash = await bcrypt.hash('AdminPass123!', 10);
+    await User.create({
+      name: 'Admin User',
+      email: 'admin_rt@ex.com',
+      passwordHash,
+      role: 'admin',
+    });
+    const adminLogin = await request(app).post('/api/auth/login').send({
+      email: 'admin_rt@ex.com',
+      password: 'AdminPass123!',
+    });
+    const adminCookies = adminLogin.headers['set-cookie'];
+
+    const citizenSocket = await connectSocketWithCookies(citizen.cookies);
+    const responderSocket = await connectSocketWithCookies(responder.cookies);
+    const adminSocket = await connectSocketWithCookies(adminCookies);
+
+    try {
+      // Non-admin cannot join admin:live
+      const nonAdminAck = await new Promise((resolve) =>
+        citizenSocket.emit('admin:join-live', resolve)
+      );
+      expect(nonAdminAck.ok).toBe(false);
+      expect(nonAdminAck.code).toBe('FORBIDDEN');
+
+      // Admin can join admin:live
+      const adminAck = await new Promise((resolve) =>
+        adminSocket.emit('admin:join-live', resolve)
+      );
+      expect(adminAck.ok).toBe(true);
+
+      // Unverified responder cannot listen
+      const unverifiedAck = await new Promise((resolve) =>
+        responderSocket.emit('responder:listen', resolve)
+      );
+      expect(unverifiedAck.ok).toBe(false);
+      expect(unverifiedAck.code).toBe('RESPONDER_NOT_VERIFIED');
+
+      // Verified but offline responder cannot listen
+      await ResponderProfile.create({
+        userId: responder.userId,
+        verificationStatus: 'verified',
+        availability: 'offline',
+      });
+      const offlineAck = await new Promise((resolve) =>
+        responderSocket.emit('responder:listen', resolve)
+      );
+      expect(offlineAck.ok).toBe(false);
+      expect(offlineAck.code).toBe('RESPONDER_UNAVAILABLE');
+
+      // Available verified responder can listen
+      await ResponderProfile.findOneAndUpdate(
+        { userId: responder.userId },
+        { availability: 'available' }
+      );
+      const availAck = await new Promise((resolve) =>
+        responderSocket.emit('responder:listen', resolve)
+      );
+      expect(availAck.ok).toBe(true);
+
+      // Joining a cancelled incident room fails with INCIDENT_CLOSED
+      const sos = await request(app)
+        .post('/api/incidents/sos')
+        .set('Cookie', citizen.cookies)
+        .send({ category: 'Other' });
+      const incId = sos.body.incident._id;
+      await request(app).post(`/api/incidents/${incId}/cancel`).set('Cookie', citizen.cookies).send({});
+
+      const closedJoinAck = await new Promise((resolve) =>
+        citizenSocket.emit('incident:join', { incidentId: incId }, resolve)
+      );
+      expect(closedJoinAck.ok).toBe(false);
+      expect(closedJoinAck.code).toBe('INCIDENT_CLOSED');
+    } finally {
+      citizenSocket.disconnect();
+      responderSocket.disconnect();
+      adminSocket.disconnect();
+    }
+  });
+
+  it('respects shareLiveLocationDuringIncident: false on socket and REST location endpoints', async () => {
+    const victim = await registerUser('Private Victim', 'priv_u@ex.com');
+    const responder = await registerUser('Assigned Resp', 'priv_r@ex.com');
+
+    await ResponderProfile.create({
+      userId: responder.userId,
+      verificationStatus: 'verified',
+      availability: 'available',
+    });
+
+    const privRes = await request(app)
+      .put('/api/users/me/privacy-settings')
+      .set('Cookie', victim.cookies)
+      .send({ privacySettings: { shareLiveLocationDuringIncident: false } });
+    expect(privRes.status).toBe(200);
+
+    const sos = await request(app)
+      .post('/api/incidents/sos')
+      .set('Cookie', victim.cookies)
+      .send({ category: 'Medical', autoDispatch: true });
+    const incId = sos.body.incident._id;
+
+    await request(app).post(`/api/incidents/${incId}/accept`).set('Cookie', responder.cookies);
+
+    const victimSocket = await connectSocketWithCookies(victim.cookies);
+    try {
+      const sockRes = await new Promise((resolve) =>
+        victimSocket.emit(
+          'sos:location-update',
+          { incidentId: incId, point: { latitude: 12.9716, longitude: 77.5946 } },
+          resolve
+        )
+      );
+      expect(sockRes.ok).toBe(false);
+      expect(sockRes.code).toBe('PRIVACY_DISABLED');
+
+      const respRead = await request(app)
+        .get(`/api/incidents/${incId}/location`)
+        .set('Cookie', responder.cookies);
+      expect(respRead.status).toBe(403);
+      expect(respRead.body.error.code).toBe('PRIVACY_DISABLED');
+    } finally {
+      victimSocket.disconnect();
+    }
   });
 });
