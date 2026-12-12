@@ -24,3 +24,7 @@ coverage/
 # Logs
 *.log
 
+# Local MongoDB dev data
+.mongodb-data/
+
+
