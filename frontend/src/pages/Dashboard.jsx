@@ -172,8 +172,8 @@ export default function Dashboard() {
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">SOS Engine</span>
                   <AlertTriangle className="w-5 h-5 text-red-400" />
                 </div>
-                <div className="text-2xl font-bold text-red-400">Phase 7 Active</div>
-                <p className="text-xs text-slate-400 mt-2">Full lifecycle: Accept → EN_ROUTE → Reached → Resolved</p>
+                <div className="text-2xl font-bold text-red-400">Live Coordination</div>
+                <p className="text-xs text-slate-400 mt-2">Real-time SOS lifecycle, escalation &amp; privacy controls</p>
               </div>
 
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
@@ -191,23 +191,23 @@ export default function Dashboard() {
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
               <h2 className="text-xl font-bold text-slate-100 mb-4 flex items-center gap-2">
                 <Shield className="w-5 h-5 text-cyan-400" />
-                Active Phase Deliverables (Phases 4–7)
+                Platform Capabilities
               </h2>
 
               <div className="space-y-3 text-sm">
                 {[
-                  { label: 'SOS Trigger — GPS + Idempotency + Abuse Detection', phase: '4' },
-                  { label: 'Trusted Contacts Management (Add / Remove / Manage)', phase: '4' },
-                  { label: 'Responder Profiles — Application + Verification + Availability', phase: '3' },
-                  { label: 'Geospatial Responder Discovery & Priority Ranking (§14)', phase: '5' },
-                  { label: 'Atomic "I\'m Responding" Accept + Race-Condition Guard (§13.2)', phase: '6' },
-                  { label: 'EN_ROUTE → RESPONDER_REACHED → RESOLVED Lifecycle (§13.1)', phase: '7' },
-                  { label: 'Responder Assignment Feed + Auto-refresh Active Incident Page', phase: '7' },
-                  { label: 'Admin Safety Authority Console — Verify / Reject + Audit Logs', phase: '3' },
-                ].map(({ label, phase }) => (
+                  { label: 'SOS Trigger — GPS + Idempotency + Multi-Signal Abuse Detection', badge: 'SOS' },
+                  { label: 'Trusted Contacts Management (Add / Remove / Priority Order)', badge: 'Contacts' },
+                  { label: 'Responder Profiles — Admin Verification + Availability + GPS', badge: 'Responders' },
+                  { label: 'Geospatial Discovery, Ranking & Tiered Escalation Worker', badge: 'Dispatch' },
+                  { label: 'Atomic "I\'m Responding" Acceptance & Live Socket.io Rooms', badge: 'Real-Time' },
+                  { label: 'EN_ROUTE → RESPONDER_REACHED → RESOLVED Lifecycle & Privacy Expiry', badge: 'Lifecycle' },
+                  { label: 'Post-Resolution Ratings, Safety Reports & Bayesian Reputation', badge: 'Reputation' },
+                  { label: 'Safety Authority Console — Scorecards, Heatmap & Statistical Hotspots', badge: 'Admin' },
+                ].map(({ label, badge }) => (
                   <div key={label} className="p-3 rounded-xl bg-slate-800/50 border border-slate-700/50 flex items-center justify-between gap-3">
                     <span className="text-slate-300 text-xs">{label}</span>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shrink-0">P{phase} ✓</span>
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shrink-0">{badge} ✓</span>
                   </div>
                 ))}
               </div>

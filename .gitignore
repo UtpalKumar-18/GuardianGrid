@@ -1,12 +1,3 @@
-# node_modules/
-# frontend/dist/
-# backend/.env
-# .env
-# .env.local
-# coverage/
-
-
-
 # Dependencies
 node_modules/
 

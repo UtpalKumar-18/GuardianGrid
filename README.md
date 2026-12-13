@@ -53,16 +53,19 @@ Optional escalation/abuse tuning environment variables:
 Start a local MongoDB instance (inside `nix develop`, `mongod` is on `PATH`), seed demo data if desired, and launch the three apps in separate terminals:
 
 ```bash
-# Seed deterministic synthetic demo users, responders, and incidents
+# 1. Start local MongoDB (persisted in backend/.mongodb-data)
+nix develop --command npm run dev:db
+
+# 2. Seed deterministic synthetic demo users, responders, and incidents
 nix develop --command npm run seed:demo
 
-# Backend API + Socket.io server (port 5000)
+# 3. Backend API + Socket.io server (port 5000)
 nix develop --command npm run dev:backend
 
-# Citizen / Responder Frontend (port 5173)
+# 4. Citizen / Responder Frontend (port 5173)
 nix develop --command npm run dev:frontend
 
-# Safety Authority Admin Console (port 5174)
+# 5. Safety Authority Admin Console (port 5174)
 nix develop --command npm run dev:admin
 ```
 
@@ -72,17 +75,31 @@ Demo accounts created by `seed:demo` (all use password `DemoPassword123!`):
 - Verified Responders: `responder1@demo.guardiangrid.local` – `responder3@demo.guardiangrid.local`
 - Pending Responder: `responder4@demo.guardiangrid.local`
 
+## API & Real-Time Overview
+
+* **REST API Groups (`backend/src/routes/`):**
+  * `/api/auth` — Registration, login, HTTP-only cookie JWT refresh, and logout.
+  * `/api/users` — User profile, emergency preferences (`escalationTiersEnabled`, countdown), and live location privacy toggle.
+  * `/api/contacts` — Trusted contacts CRUD and priority ordering.
+  * `/api/responders` — Responder application, availability state, GPS heartbeat, and public responder profile.
+  * `/api/incidents` — SOS trigger (idempotent + abuse-monitored), incoming alerts, atomic acceptance (`/accept` / `/respond`), lifecycle transitions (`/en-route`, `/reached`, `/resolve`, `/victim-resolve`, `/abandon`, `/cancel`), live location (`/location`), ratings (`/rate`), safety reports (`/report`), and feedback status (`/feedback`).
+  * `/api/admin` — Admin-only responder verification, live incidents & overrides, user moderation, safety report review, audit logs, scorecards (`/analytics/scorecards`), privacy-preserving heatmap (`/analytics/heatmap`), and statistical hotspots (`/analytics/hotspots`).
+* **Socket.io Rooms & Events (`backend/src/sockets/socketServer.js`):**
+  * Authenticated on handshake via HTTP-only `accessToken` cookie (or `auth.token`), enforcing account restriction checks.
+  * Rooms: `user:<userId>`, `responders:available` (verified + available only), `admin:live` (admin role only), and `incident:<incidentId>` (owner, assigned responder, or admin while non-terminal).
+  * Core events: `sos:alert`, `sos:responder-accepted`, `sos:status-update`, `sos:location-update`, `sos:escalated`, `sos:resolved`, `sos:cancelled`, `sos:expired`, `admin:incident-update`, `admin:abuse-alert`, `admin:report-created`.
+
 ## Tests & Production Builds
 
 ```bash
 # Run full backend Jest test suite (uses mongodb-memory-server)
-nix develop --command npm --prefix backend test
+nix develop --command npm run test:backend
 
 # Build Citizen/Responder Frontend
-nix develop --command npm --prefix frontend run build
+nix develop --command npm run build:frontend
 
 # Build Admin Console
-nix develop --command npm --prefix admin run build
+nix develop --command npm run build:admin
 ```
 
 ## Project Boundaries & Known Limitations

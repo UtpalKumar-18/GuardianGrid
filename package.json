@@ -4,6 +4,7 @@
   "private": true,
   "description": "GuardianGrid — Intelligent Real-Time Emergency Response & Personal Safety Network",
   "scripts": {
+    "dev:db": "mkdir -p backend/.mongodb-data && mongod --dbpath backend/.mongodb-data --bind_ip 127.0.0.1 --port 27017",
     "start:backend": "npm --prefix backend start",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
