@@ -1,4 +1,4 @@
-name: GuardianGrid CI
+name: GuardianGrid CI/CD
 
 on:
   push:
@@ -32,10 +32,30 @@ jobs:
   container-builds:
     runs-on: ubuntu-latest
     needs: [backend-tests, frontend-admin-builds]
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
       - name: Build Podman images
         run: |
-          podman build -t guardiangrid-backend:ci -f backend/Containerfile ./backend
-          podman build -t guardiangrid-frontend:ci -f frontend/Containerfile ./frontend
-          podman build -t guardiangrid-admin:ci -f admin/Containerfile ./admin
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          podman build -t ghcr.io/${OWNER}/guardiangrid-backend:latest -t ghcr.io/${OWNER}/guardiangrid-backend:${{ github.sha }} -f backend/Containerfile ./backend
+          podman build -t ghcr.io/${OWNER}/guardiangrid-frontend:latest -t ghcr.io/${OWNER}/guardiangrid-frontend:${{ github.sha }} -f frontend/Containerfile ./frontend
+          podman build -t ghcr.io/${OWNER}/guardiangrid-admin:latest -t ghcr.io/${OWNER}/guardiangrid-admin:${{ github.sha }} -f admin/Containerfile ./admin
+
+      - name: Push images to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          podman push ghcr.io/${OWNER}/guardiangrid-backend:latest
+          podman push ghcr.io/${OWNER}/guardiangrid-backend:${{ github.sha }}
+          podman push ghcr.io/${OWNER}/guardiangrid-frontend:latest
+          podman push ghcr.io/${OWNER}/guardiangrid-frontend:${{ github.sha }}
+          podman push ghcr.io/${OWNER}/guardiangrid-admin:latest
+          podman push ghcr.io/${OWNER}/guardiangrid-admin:${{ github.sha }}
