@@ -45,6 +45,7 @@ const notifyTrustedContacts = async (incidentId) => {
           incidentId: incident._id,
         });
       } catch (err) {
+        console.error(`[EmailService] Failed to send SOS email to ${contact.email}:`, err.message);
         status = 'failed';
         emailResult = { sent: false, error: err.message };
       }

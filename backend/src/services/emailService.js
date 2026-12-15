@@ -6,10 +6,14 @@ const getTransporter = () => {
   if (cachedTransporter) return cachedTransporter;
 
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    const port = Number(process.env.SMTP_PORT) || 587;
+    const secure = process.env.SMTP_SECURE
+      ? process.env.SMTP_SECURE === 'true'
+      : port === 465;
     cachedTransporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT) || 587,
-      secure: process.env.SMTP_SECURE === 'true',
+      port,
+      secure,
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS,
@@ -17,6 +21,9 @@ const getTransporter = () => {
     });
   } else {
     // Safe fallback for local dev / test environments without SMTP credentials
+    if (process.env.NODE_ENV !== 'test') {
+      console.warn('[EmailService] SMTP_HOST/USER/PASS not configured; using jsonTransport (no real email sent).');
+    }
     cachedTransporter = nodemailer.createTransport({ jsonTransport: true });
   }
 
@@ -38,7 +45,11 @@ const sendSosEmailAlert = async ({
 }) => {
   if (!to) return { skipped: true, reason: 'NO_EMAIL' };
 
-  const from = process.env.SMTP_FROM || 'GuardianGrid Alerts <alerts@guardiangrid.local>';
+  const from =
+    process.env.SMTP_FROM ||
+    (process.env.SMTP_USER
+      ? `GuardianGrid Alerts <${process.env.SMTP_USER}>`
+      : 'GuardianGrid Alerts <alerts@guardiangrid.local>');
   const shortId = incidentId ? incidentId.toString().slice(-6).toUpperCase() : 'SOS';
 
   let locationText = 'Location unavailable (browser permission denied or not captured).';

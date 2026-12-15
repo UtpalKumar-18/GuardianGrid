@@ -37,7 +37,7 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-GuardianGrid Alerts <alerts@guardiangrid.local>}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       - "5000:5000"
 
