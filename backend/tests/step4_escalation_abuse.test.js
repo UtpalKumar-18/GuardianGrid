@@ -73,26 +73,30 @@ const connectSocketWithCookies = (cookies) =>
   });
 
 describe('Step 4 — Tiered Escalation Worker & Abuse-Pattern Detection', () => {
-  it('progresses Tier 1 -> Tier 2 (15km) -> Tier 3 ESCALATED (30km) -> EXPIRED and closes room', async () => {
+  it('progresses Tier 1 -> Tier 2 (5km) -> Tier 3 ESCALATED (10km) -> EXPIRED and closes room', async () => {
     const victim = await registerUser('Esc Victim', 'esc_v@ex.com');
-    const respTier2 = await registerUser('Resp 10km', 'esc_r2@ex.com');
-    const respTier3 = await registerUser('Resp 22km', 'esc_r3@ex.com');
+    await request(app)
+      .post('/api/contacts')
+      .set('Cookie', victim.cookies)
+      .send({ name: 'Esc Contact', relationship: 'Friend', phone: '+91-90000-00010', email: 'esc_c@gmail.com', priorityOrder: 1 });
+    const respTier2 = await registerUser('Resp 3km', 'esc_r2@ex.com');
+    const respTier3 = await registerUser('Resp 8km', 'esc_r3@ex.com');
 
     // Origin ~ (12.9716, 77.5946)
-    // ~10 km north -> lat ~13.0615 (outside 5km Tier 1, inside 15km Tier 2)
+    // ~3 km north -> lat ~12.9986 (inside 5km Tier 2)
     await ResponderProfile.create({
       userId: respTier2.userId,
       verificationStatus: 'verified',
       availability: 'available',
-      lastKnownLocation: { type: 'Point', coordinates: [77.5946, 13.0615] },
+      lastKnownLocation: { type: 'Point', coordinates: [77.5946, 12.9986] },
       lastLocationAt: new Date(),
     });
-    // ~22 km north -> lat ~13.1695 (outside 15km Tier 2, inside 30km Tier 3)
+    // ~8 km north -> lat ~13.0436 (outside 5km Tier 2, inside 10km Tier 3)
     await ResponderProfile.create({
       userId: respTier3.userId,
       verificationStatus: 'verified',
       availability: 'available',
-      lastKnownLocation: { type: 'Point', coordinates: [77.5946, 13.1695] },
+      lastKnownLocation: { type: 'Point', coordinates: [77.5946, 13.0436] },
       lastLocationAt: new Date(),
     });
     await ResponderProfile.ensureIndexes();

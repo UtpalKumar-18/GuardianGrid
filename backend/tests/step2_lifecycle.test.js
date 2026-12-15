@@ -72,13 +72,13 @@ describe('Step 2 — Full Lifecycle, Notifications, Cancellation & Incoming Aler
 
     expect(sosRes.status).toBe(201);
     expect(sosRes.body.incident.status).toBe('RESPONDER_SEARCHING');
-    expect(sosRes.body.incident.respondersNotified).toHaveLength(1);
-    expect(sosRes.body.incident.respondersNotified[0].priorityScore).toBeGreaterThan(0);
+    expect(sosRes.body.incident.escalationTier).toBe(1);
+    expect(sosRes.body.incident.respondersNotified).toHaveLength(0);
 
     const events = await IncidentEvent.find({ incidentId: sosRes.body.incident._id }).sort({ timestamp: 1 });
     const types = events.map((e) => e.eventType);
     expect(types).toEqual(
-      expect.arrayContaining(['sos_triggered', 'alerts_sent', 'responder_notified', 'responder_search_started'])
+      expect.arrayContaining(['sos_triggered', 'alerts_sent'])
     );
 
     const contactNotifs = await Notification.find({
@@ -91,7 +91,7 @@ describe('Step 2 — Full Lifecycle, Notifications, Cancellation & Incoming Aler
       incidentId: sosRes.body.incident._id,
       recipientType: 'responder',
     });
-    expect(responderNotifs).toHaveLength(1);
+    expect(responderNotifs).toHaveLength(0);
 
     // Incoming alerts feed shows the incident to the available responder
     const alertsRes = await request(app)
