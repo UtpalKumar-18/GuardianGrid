@@ -32,7 +32,7 @@ const notifyTrustedContacts = async (incidentId) => {
     let status = contact.phone || contact.email ? 'sent' : 'failed';
     let emailResult = null;
 
-    if (contact.email && contact.notificationPreference === 'email') {
+    if (contact.email) {
       try {
         emailResult = await sendSosEmailAlert({
           to: contact.email,
@@ -74,6 +74,10 @@ const notifyTrustedContacts = async (incidentId) => {
     toStatus: 'ALERTS_SENT',
     eventType: 'alerts_sent',
     actorType: 'system',
+    updateFields: {
+      escalationTier: 1,
+      lastEscalatedAt: new Date(),
+    },
     metadata: {
       contactCount: contacts.length,
       skipped: contacts.length === 0,
@@ -140,6 +144,8 @@ const discoverAndNotifyResponders = async (
           query: {
             verificationStatus: 'verified',
             availability: 'available',
+            reliabilityScore: { $gte: 60 },
+            $or: [{ avgRating: null }, { avgRating: { $gte: 3.0 } }],
             userId: { $nin: [...busyResponderUserIds, incident.userId] },
           },
           spherical: true,
@@ -269,35 +275,23 @@ const dispatchIncident = async (incidentId) => {
     return { success: false, contactResult, discoveryResult: null };
   }
 
-  // Tier 1: Only notify trusted contacts if the user has any.
+  // Tier 1: If user has trusted contacts, stay in ALERTS_SENT (Tier 1) and wait
+  // for the Tier 1 window before escalating to Tier 2 (verified, well-rated responders).
   if (contactResult.contactsCount > 0) {
-    const transition = await transitionIncidentState(incidentId, {
-      toStatus: 'RESPONDER_SEARCHING',
-      eventType: 'responder_search_started',
-      actorType: 'system',
-      updateFields: {
-        escalationTier: 1,
-        lastEscalatedAt: new Date(),
-      },
-      metadata: {
-        contactsCount: contactResult.contactsCount,
-        escalationTier: 1,
-      },
-    });
-    const updated = transition.success ? transition.incident : await EmergencyIncident.findById(incidentId);
+    const current = contactResult.incident || (await EmergencyIncident.findById(incidentId));
     emitToIncident(incidentId, 'sos:status-update', {
       incidentId,
-      status: updated?.status || 'RESPONDER_SEARCHING',
+      status: current?.status || 'ALERTS_SENT',
       escalationTier: 1,
     });
     emitToAdmins('admin:incident-update', {
       incidentId,
-      status: updated?.status || 'RESPONDER_SEARCHING',
+      status: current?.status || 'ALERTS_SENT',
       escalationTier: 1,
     });
     return {
       success: true,
-      incident: updated,
+      incident: current,
       contactsCount: contactResult.contactsCount,
       candidates: [],
     };

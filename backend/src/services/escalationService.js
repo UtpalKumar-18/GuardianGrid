@@ -7,7 +7,7 @@ const { discoverAndNotifyResponders, notifyIncidentClosed } = require('./notific
 const { emitToIncident, emitToAdmins, closeIncidentRoom } = require('../sockets/socketServer');
 
 const ESCALATION_DEFAULTS = {
-  tier2DelayMs: (Number(process.env.ESCALATION_TIER2_SECONDS) || 60) * 1000,
+  tier2DelayMs: (Number(process.env.ESCALATION_TIER2_SECONDS) || 180) * 1000,
   tier3DelayMs: (Number(process.env.ESCALATION_TIER3_SECONDS) || 120) * 1000,
   expireDelayMs: (Number(process.env.ESCALATION_EXPIRE_SECONDS) || 300) * 1000,
   tier2RadiusMeters: 5000,
@@ -25,7 +25,7 @@ const escalateToTier2 = async (incident, radiusMeters, now) => {
   const claimed = await EmergencyIncident.findOneAndUpdate(
     {
       _id: incident._id,
-      status: 'RESPONDER_SEARCHING',
+      status: { $in: ['ALERTS_SENT', 'RESPONDER_SEARCHING'] },
       primaryResponderId: null,
       escalationTier: { $lte: 1 },
     },
@@ -42,7 +42,7 @@ const escalateToTier2 = async (incident, radiusMeters, now) => {
       previousTier: incident.escalationTier || 1,
       tier: 2,
       radiusMeters,
-      reason: 'No responder accepted within Tier 1 window',
+      reason: 'No resolution within Tier 1 trusted-contact window; escalating to verified responders',
     },
   });
 
@@ -50,6 +50,7 @@ const escalateToTier2 = async (incident, radiusMeters, now) => {
     radiusMeters,
     limit: 10,
     isEscalation: true,
+    initialTier: 2,
   });
 
   emitToIncident(claimed._id, 'sos:escalated', {
@@ -186,7 +187,7 @@ const processEscalations = async (options = {}) => {
   const now = options.now ? new Date(options.now) : new Date();
 
   const openIncidents = await EmergencyIncident.find({
-    status: { $in: ['RESPONDER_SEARCHING', 'ESCALATED'] },
+    status: { $in: ['ALERTS_SENT', 'RESPONDER_SEARCHING', 'ESCALATED'] },
     primaryResponderId: null,
   });
 
@@ -200,7 +201,7 @@ const processEscalations = async (options = {}) => {
     const anchor = incident.lastEscalatedAt || incident.createdAt;
     const elapsedMs = now.getTime() - new Date(anchor).getTime();
 
-    if (incident.status === 'RESPONDER_SEARCHING') {
+    if (incident.status === 'ALERTS_SENT' || incident.status === 'RESPONDER_SEARCHING') {
       const currentTier = incident.escalationTier || 1;
 
       if (currentTier <= 1) {

@@ -24,7 +24,7 @@ const TERMINAL_STATES = ['RESOLVED', 'CANCELLED', 'EXPIRED'];
 
 const STATUS_DESCRIPTIONS = {
   SOS_TRIGGERED: 'Your SOS has been sent. Hold tight — alerts are being dispatched.',
-  ALERTS_SENT: 'Emergency alerts have been dispatched to your trusted contacts.',
+  ALERTS_SENT: 'Tier 1: Emergency alerts & emails sent to your trusted contacts. Waiting before escalating to nearby verified responders.',
   RESPONDER_SEARCHING: 'Searching for nearby verified responders in your area...',
   RESPONDER_ASSIGNED: 'A responder has accepted your emergency. They are preparing to help.',
   EN_ROUTE: '🚗 Your responder is on the way. Stay where you are if safe to do so.',

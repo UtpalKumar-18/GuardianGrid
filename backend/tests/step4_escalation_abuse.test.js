@@ -111,7 +111,7 @@ describe('Step 4 — Tiered Escalation Worker & Abuse-Pattern Detection', () => 
       });
 
     const incId = sos.body.incident._id;
-    expect(sos.body.incident.status).toBe('RESPONDER_SEARCHING');
+    expect(sos.body.incident.status).toBe('ALERTS_SENT');
     expect(sos.body.incident.escalationTier).toBe(1);
     expect(sos.body.incident.respondersNotified).toHaveLength(0);
 
@@ -121,9 +121,9 @@ describe('Step 4 — Tiered Escalation Worker & Abuse-Pattern Detection', () => 
         victimSocket.emit('incident:join', { incidentId: incId }, resolve)
       );
 
-      // 1. Advance +65s -> Tier 2 (15km) notifies respTier2
+      // 1. Advance +185s -> Tier 2 (5km) notifies respTier2
       const t2EventPromise = new Promise((resolve) => victimSocket.once('sos:escalated', resolve));
-      const t2Now = new Date(Date.now() + 65 * 1000);
+      const t2Now = new Date(Date.now() + 185 * 1000);
       const resT2 = await processEscalations({ now: t2Now });
       expect(resT2.tier2).toBe(1);
 

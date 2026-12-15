@@ -8,6 +8,7 @@ const ResponderProfile = require('../src/models/ResponderProfile');
 const EmergencyIncident = require('../src/models/EmergencyIncident');
 const IncidentEvent = require('../src/models/IncidentEvent');
 const Notification = require('../src/models/Notification');
+const { processEscalations } = require('../src/services/escalationService');
 
 let mongoServer;
 
@@ -71,7 +72,7 @@ describe('Step 2 — Full Lifecycle, Notifications, Cancellation & Incoming Aler
       });
 
     expect(sosRes.status).toBe(201);
-    expect(sosRes.body.incident.status).toBe('RESPONDER_SEARCHING');
+    expect(sosRes.body.incident.status).toBe('ALERTS_SENT');
     expect(sosRes.body.incident.escalationTier).toBe(1);
     expect(sosRes.body.incident.respondersNotified).toHaveLength(0);
 
@@ -86,6 +87,8 @@ describe('Step 2 — Full Lifecycle, Notifications, Cancellation & Incoming Aler
       recipientType: 'trustedContact',
     });
     expect(contactNotifs).toHaveLength(2);
+    const emailedContact = contactNotifs.find((n) => n.metadata?.contactName === 'Contact B');
+    expect(emailedContact?.metadata?.emailResult?.sent).toBe(true);
 
     const responderNotifs = await Notification.find({
       incidentId: sosRes.body.incident._id,
@@ -93,14 +96,24 @@ describe('Step 2 — Full Lifecycle, Notifications, Cancellation & Incoming Aler
     });
     expect(responderNotifs).toHaveLength(0);
 
-    // Incoming alerts feed shows the incident to the available responder
-    const alertsRes = await request(app)
+    // During Tier 1 wait window, strangers (responders) do NOT see the incident
+    const tier1AlertsRes = await request(app)
       .get('/api/incidents/incoming-alerts')
       .set('Cookie', responder.cookie);
-    expect(alertsRes.status).toBe(200);
-    expect(alertsRes.body.alerts).toHaveLength(1);
-    expect(alertsRes.body.alerts[0]._id).toBe(sosRes.body.incident._id);
-    expect(alertsRes.body.alerts[0].explanation).toContain('Verified responder');
+    expect(tier1AlertsRes.status).toBe(200);
+    expect(tier1AlertsRes.body.alerts).toHaveLength(0);
+
+    // After Tier 1 wait window (3 min), escalates to Tier 2 & notifies verified, well-rated responders
+    await processEscalations({ now: new Date(Date.now() + 185 * 1000) });
+
+    const tier2AlertsRes = await request(app)
+      .get('/api/incidents/incoming-alerts')
+      .set('Cookie', responder.cookie);
+    expect(tier2AlertsRes.status).toBe(200);
+    expect(tier2AlertsRes.body.alerts).toHaveLength(1);
+    expect(tier2AlertsRes.body.alerts[0]._id).toBe(sosRes.body.incident._id);
+    expect(tier2AlertsRes.body.alerts[0].escalationTier).toBe(2);
+    expect(tier2AlertsRes.body.alerts[0].explanation).toContain('Verified responder');
   });
 
   it('skips trusted contacts cleanly when user has none configured', async () => {
