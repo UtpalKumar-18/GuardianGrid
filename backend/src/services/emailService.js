@@ -1,0 +1,81 @@
+const nodemailer = require('nodemailer');
+
+let cachedTransporter = null;
+
+const getTransporter = () => {
+  if (cachedTransporter) return cachedTransporter;
+
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    cachedTransporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: process.env.SMTP_SECURE === 'true',
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+      },
+    });
+  } else {
+    // Safe fallback for local dev / test environments without SMTP credentials
+    cachedTransporter = nodemailer.createTransport({ jsonTransport: true });
+  }
+
+  return cachedTransporter;
+};
+
+/**
+ * Send an emergency SOS email alert to a trusted contact.
+ */
+const sendSosEmailAlert = async ({
+  to,
+  contactName,
+  victimName,
+  category,
+  description,
+  location,
+  locationAvailable,
+  incidentId,
+}) => {
+  if (!to) return { skipped: true, reason: 'NO_EMAIL' };
+
+  const from = process.env.SMTP_FROM || 'GuardianGrid Alerts <alerts@guardiangrid.local>';
+  const shortId = incidentId ? incidentId.toString().slice(-6).toUpperCase() : 'SOS';
+
+  let locationText = 'Location unavailable (browser permission denied or not captured).';
+  if (locationAvailable && Array.isArray(location?.coordinates) && location.coordinates.length === 2) {
+    const [lng, lat] = location.coordinates;
+    locationText = `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nMap: https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+  }
+
+  const subject = `[GuardianGrid SOS #${shortId}] ${victimName || 'Your contact'} triggered a ${category || 'Emergency'} alert`;
+  const text = [
+    `Hello ${contactName || 'Trusted Contact'},`,
+    '',
+    `${victimName || 'A GuardianGrid user'} has triggered an emergency SOS alert.`,
+    `Category: ${category || 'Personal Danger'}`,
+    description ? `Details: ${description}` : null,
+    locationText,
+    '',
+    'Please attempt to reach them or contact local emergency services if they are unreachable.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const transporter = getTransporter();
+  const info = await transporter.sendMail({
+    from,
+    to,
+    subject,
+    text,
+  });
+
+  return {
+    sent: true,
+    messageId: info.messageId,
+    mode: process.env.SMTP_HOST ? 'smtp' : 'json_transport',
+  };
+};
+
+module.exports = {
+  sendSosEmailAlert,
+};

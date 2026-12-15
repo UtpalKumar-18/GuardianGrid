@@ -12,7 +12,7 @@ const IncidentReport = require('../models/IncidentReport');
 const AuditLog = require('../models/AuditLog');
 const { recalculateResponderReputation } = require('../services/reputationService');
 
-const DEMO_PASSWORD = 'DemoPassword123!';
+const DEMO_PASSWORD = '123';
 
 const upsertDemoUser = async ({ name, email, role = 'user', abuseFlag = false, passwordHash }) => {
   let user = await User.findOne({ email });
@@ -36,22 +36,22 @@ const seedDemoData = async () => {
 
   const admin = await upsertDemoUser({
     name: 'Aarav Rao (Demo Admin)',
-    email: 'admin@demo.guardiangrid.local',
+    email: 'admin.guardiangrid@gmail.com',
     role: 'admin',
     passwordHash,
   });
 
   const citizens = await Promise.all([
-    upsertDemoUser({ name: 'Meera Nair (Demo)', email: 'citizen1@demo.guardiangrid.local', passwordHash }),
-    upsertDemoUser({ name: 'Rohan Verma (Demo)', email: 'citizen2@demo.guardiangrid.local', passwordHash }),
-    upsertDemoUser({ name: 'Kavya Iyer (Demo)', email: 'citizen3@demo.guardiangrid.local', passwordHash }),
-    upsertDemoUser({ name: 'Vikram Joshi (Demo)', email: 'citizen4@demo.guardiangrid.local', abuseFlag: true, passwordHash }),
+    upsertDemoUser({ name: 'Meera Nair (Demo)', email: 'citizen1.guardiangrid@gmail.com', passwordHash }),
+    upsertDemoUser({ name: 'Rohan Verma (Demo)', email: 'citizen2.guardiangrid@gmail.com', passwordHash }),
+    upsertDemoUser({ name: 'Kavya Iyer (Demo)', email: 'citizen3.guardiangrid@gmail.com', passwordHash }),
+    upsertDemoUser({ name: 'Vikram Joshi (Demo)', email: 'citizen4.guardiangrid@gmail.com', abuseFlag: true, passwordHash }),
   ]);
 
   const responderSpecs = [
     {
       name: 'Siddharth Menon (Demo Responder)',
-      email: 'responder1@demo.guardiangrid.local',
+      email: 'responder1.guardiangrid@gmail.com',
       status: 'verified',
       availability: 'available',
       coords: [77.5948, 12.9718],
@@ -59,7 +59,7 @@ const seedDemoData = async () => {
     },
     {
       name: 'Ananya Sharma (Demo Responder)',
-      email: 'responder2@demo.guardiangrid.local',
+      email: 'responder2.guardiangrid@gmail.com',
       status: 'verified',
       availability: 'available',
       coords: [77.605, 12.975],
@@ -67,7 +67,7 @@ const seedDemoData = async () => {
     },
     {
       name: 'Karan Patel (Demo Responder)',
-      email: 'responder3@demo.guardiangrid.local',
+      email: 'responder3.guardiangrid@gmail.com',
       status: 'verified',
       availability: 'available',
       coords: [77.62, 12.985],
@@ -75,7 +75,7 @@ const seedDemoData = async () => {
     },
     {
       name: 'Neha Kulkarni (Pending Demo)',
-      email: 'responder4@demo.guardiangrid.local',
+      email: 'responder4.guardiangrid@gmail.com',
       status: 'pending',
       availability: 'offline',
       coords: [77.58, 12.96],
@@ -115,7 +115,7 @@ const seedDemoData = async () => {
         userId: citizens[0]._id,
         name: 'Priya Nair (Demo Contact)',
         relationship: 'Sister',
-        email: 'contact1@demo.guardiangrid.local',
+        email: 'contact1.guardiangrid@gmail.com',
         phone: '+91-90000-00001',
         priorityOrder: 1,
       },
@@ -128,6 +128,13 @@ const seedDemoData = async () => {
       },
     ]);
   }
+
+  return {
+    adminEmail: admin.email,
+    citizenEmails: citizens.map((c) => c.email),
+    responderEmails: responders.map((r) => r.user.email),
+    createdIncidents: 0,
+  };
 
   // Deterministic clustered incidents (creates dense hotspot cell, baseline cells, and 1 suppressed cell)
   const incidentSpecs = [];
@@ -162,7 +169,8 @@ const seedDemoData = async () => {
       });
     }
   });
-  // 2 incidents in an isolated cell (suppressed by k=3 privacy threshold)
+  // 2 far-away citizen clusters (~15-20 km from responders) to demonstrate escalations
+  // North cluster (~13.12, 77.72) & South-East cluster (~12.84, 77.78)
   incidentSpecs.push(
     {
       key: 'demo-inc-supp-1',
@@ -170,7 +178,7 @@ const seedDemoData = async () => {
       responder: null,
       status: 'EXPIRED',
       category: 'Other',
-      coords: [77.69, 13.05],
+      coords: [77.720, 13.120],
     },
     {
       key: 'demo-inc-active-1',
@@ -178,7 +186,23 @@ const seedDemoData = async () => {
       responder: null,
       status: 'RESPONDER_SEARCHING',
       category: 'Personal Danger',
-      coords: [77.595, 12.972],
+      coords: [77.722, 13.122],
+    },
+    {
+      key: 'demo-inc-active-2',
+      citizen: citizens[1],
+      responder: null,
+      status: 'RESPONDER_SEARCHING',
+      category: 'Medical',
+      coords: [77.780, 12.840],
+    },
+    {
+      key: 'demo-inc-active-3',
+      citizen: citizens[2],
+      responder: null,
+      status: 'RESPONDER_SEARCHING',
+      category: 'Accident',
+      coords: [77.782, 12.842],
     }
   );
 

@@ -6,6 +6,7 @@ import {
   Loader2, RefreshCw, Activity, ChevronRight, Bell, XCircle,
 } from 'lucide-react';
 import { acquireSocket, releaseSocket } from '../utils/socket';
+import { getEffectivePosition } from '../utils/mockLocation';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Status badge helper
@@ -241,6 +242,34 @@ export default function ResponderTab() {
     }
   }, [profile, fetchAssignments, fetchIncomingAlerts]);
 
+  // Auto-refresh responder location & nearby SOS alerts every 5s when available
+  useEffect(() => {
+    if (profile?.verificationStatus !== 'verified' || profile?.availability !== 'available') return;
+
+    const syncLocationAndAlerts = async () => {
+      try {
+        const pos = await getEffectivePosition({ timeout: 4000 });
+        const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        await fetch('/api/responders/me/location', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(coords),
+        });
+        setLastCoords(coords);
+      } catch {
+        // Non-fatal if GPS temporarily unavailable
+      }
+      fetchIncomingAlerts();
+    };
+
+    const intervalId = setInterval(syncLocationAndAlerts, 5000);
+    window.addEventListener('guardiangrid:mock-location-changed', syncLocationAndAlerts);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('guardiangrid:mock-location-changed', syncLocationAndAlerts);
+    };
+  }, [profile?.verificationStatus, profile?.availability, fetchIncomingAlerts]);
+
   // Scoped Socket.io listener ONLY when responder is verified & available (PRD NFR-5 / §23)
   useEffect(() => {
     if (profile?.verificationStatus !== 'verified' || profile?.availability !== 'available') {
@@ -368,14 +397,17 @@ export default function ResponderTab() {
       setError('');
       setSuccess('');
       let locationPayload = null;
-      if (navigator.geolocation && newAvailability === 'available') {
+      if (newAvailability === 'available') {
         try {
-          const position = await new Promise((resolve, reject) =>
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 })
-          );
+          const position = await getEffectivePosition({ timeout: 5000 });
           locationPayload = { latitude: position.coords.latitude, longitude: position.coords.longitude };
           setLastCoords(locationPayload);
-        } catch { /* geolocation denied */ }
+        } catch {
+          setError('Location is required to go available. Please allow browser GPS or set your location using Mock GPS.');
+          setUpdatingAvail(false);
+          window.dispatchEvent(new CustomEvent('guardiangrid:open-mock-location'));
+          return;
+        }
       }
       const res = await fetch('/api/responders/me/availability', {
         method: 'PUT',
@@ -394,30 +426,25 @@ export default function ResponderTab() {
   };
 
   // ── GPS ping ──────────────────────────────────────────────────────────────
-  const handlePingLocation = () => {
-    if (!navigator.geolocation) { setError('Geolocation not supported'); return; }
+  const handlePingLocation = async () => {
     setLocationStatus('Acquiring GPS fix...');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-        try {
-          const res = await fetch('/api/responders/me/location', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(coords),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error?.message);
-          setLastCoords(coords);
-          setLocationStatus('GPS location updated successfully');
-          setTimeout(() => setLocationStatus(''), 4000);
-        } catch (err) {
-          setError(err.message);
-          setLocationStatus('');
-        }
-      },
-      (err) => { setError(`GPS error: ${err.message}`); setLocationStatus(''); }
-    );
+    try {
+      const pos = await getEffectivePosition({ timeout: 5000 });
+      const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+      const res = await fetch('/api/responders/me/location', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(coords),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message);
+      setLastCoords(coords);
+      setLocationStatus(pos.isMocked ? 'Mock GPS location updated' : 'GPS location updated successfully');
+      setTimeout(() => setLocationStatus(''), 4000);
+    } catch (err) {
+      setError(err.message || 'GPS error');
+      setLocationStatus('');
+    }
   };
 
   if (loading) return <div className="text-center py-12 text-slate-500">Checking responder status...</div>;

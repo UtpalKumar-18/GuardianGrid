@@ -3,8 +3,10 @@ const IncidentEvent = require('../models/IncidentEvent');
 const TrustedContact = require('../models/TrustedContact');
 const ResponderProfile = require('../models/ResponderProfile');
 const Notification = require('../models/Notification');
+const User = require('../models/User');
 const { rankResponder, MAX_RADIUS_METERS } = require('./rankingService');
 const { transitionIncidentState } = require('./lifecycleService');
+const { sendSosEmailAlert } = require('./emailService');
 const { emitToUser, emitToIncident, emitToAdmins } = require('../sockets/socketServer');
 
 const DEFAULT_TOP_N = 5;
@@ -20,24 +22,49 @@ const notifyTrustedContacts = async (incidentId) => {
     return { success: false, reason: `INVALID_STATUS_${incident.status}` };
   }
 
-  const contacts = await TrustedContact.find({
-    userId: incident.userId,
-    active: true,
-  }).sort({ priorityOrder: 1 });
+  const [contacts, victim] = await Promise.all([
+    TrustedContact.find({ userId: incident.userId, active: true }).sort({ priorityOrder: 1 }),
+    User.findById(incident.userId).select('name'),
+  ]);
 
-  const notificationDocs = contacts.map((contact) => ({
-    incidentId: incident._id,
-    recipientType: 'trustedContact',
-    recipientId: contact._id,
-    channel: contact.notificationPreference || 'socket',
-    type: 'sos_alert_contact',
-    status: contact.phone || contact.email ? 'sent' : 'failed',
-    metadata: {
-      contactName: contact.name,
-      relationship: contact.relationship,
-      priorityOrder: contact.priorityOrder,
-    },
-  }));
+  const notificationDocs = [];
+  for (const contact of contacts) {
+    let status = contact.phone || contact.email ? 'sent' : 'failed';
+    let emailResult = null;
+
+    if (contact.email && contact.notificationPreference === 'email') {
+      try {
+        emailResult = await sendSosEmailAlert({
+          to: contact.email,
+          contactName: contact.name,
+          victimName: victim?.name,
+          category: incident.category,
+          description: incident.description,
+          location: incident.location,
+          locationAvailable: incident.locationAvailable,
+          incidentId: incident._id,
+        });
+      } catch (err) {
+        status = 'failed';
+        emailResult = { sent: false, error: err.message };
+      }
+    }
+
+    notificationDocs.push({
+      incidentId: incident._id,
+      recipientType: 'trustedContact',
+      recipientId: contact._id,
+      channel: contact.notificationPreference || 'socket',
+      type: 'sos_alert_contact',
+      status,
+      metadata: {
+        contactName: contact.name,
+        relationship: contact.relationship,
+        priorityOrder: contact.priorityOrder,
+        ...(emailResult ? { emailResult } : {}),
+      },
+    });
+  }
 
   if (notificationDocs.length > 0) {
     await Notification.insertMany(notificationDocs);
@@ -237,11 +264,36 @@ const dispatchIncident = async (incidentId) => {
   if (!contactResult.success) {
     return { success: false, contactResult, discoveryResult: null };
   }
-  const discoveryResult = await discoverAndNotifyResponders(incidentId);
+
+  // Tier 1: Only notify trusted contacts if the user has any.
+  if (contactResult.contactsCount > 0) {
+    const incident = await EmergencyIncident.findById(incidentId);
+    if (incident && incident.status === 'ALERTS_SENT') {
+      incident.status = 'RESPONDER_SEARCHING';
+      incident.escalationTier = 1;
+      await incident.save();
+    }
+    return {
+      success: true,
+      incident,
+      contactsCount: contactResult.contactsCount,
+      candidates: [],
+    };
+  }
+
+  // No trusted contacts in Tier 1 -> directly escalate to Tier 2 (5 km radius)
+  const discoveryResult = await discoverAndNotifyResponders(incidentId, {
+    radiusMeters: 5000,
+    isEscalation: true,
+  });
+  if (discoveryResult.incident) {
+    discoveryResult.incident.escalationTier = 2;
+    await discoveryResult.incident.save();
+  }
   return {
     success: true,
     incident: discoveryResult.incident,
-    contactsCount: contactResult.contactsCount,
+    contactsCount: 0,
     candidates: discoveryResult.candidates,
   };
 };

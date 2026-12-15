@@ -10,8 +10,8 @@ const ESCALATION_DEFAULTS = {
   tier2DelayMs: (Number(process.env.ESCALATION_TIER2_SECONDS) || 60) * 1000,
   tier3DelayMs: (Number(process.env.ESCALATION_TIER3_SECONDS) || 120) * 1000,
   expireDelayMs: (Number(process.env.ESCALATION_EXPIRE_SECONDS) || 300) * 1000,
-  tier2RadiusMeters: 15000,
-  tier3RadiusMeters: 30000,
+  tier2RadiusMeters: 5000,
+  tier3RadiusMeters: 10000,
   workerIntervalMs: 15000,
 };
 

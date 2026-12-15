@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { acquireAdminSocket, releaseAdminSocket } from '../utils/socket';
+import AnalyticsMap from '../components/AnalyticsMap';
 import {
   ShieldAlert,
   LogOut,
@@ -331,18 +332,19 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-amber-500/20 text-sm text-slate-300">
-              <ShieldCheck className="w-4 h-4 text-amber-400" />
-              <span>{adminUser?.name}</span>
-              <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">ADMIN</span>
+          <div className="flex items-center gap-2 sm:gap-4">
+            <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800/80 border border-amber-500/20 text-xs sm:text-sm text-slate-300 max-w-[140px] sm:max-w-none">
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="truncate">{adminUser?.name}</span>
+              <span className="hidden sm:inline text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">ADMIN</span>
             </div>
             <button
               onClick={logout}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-sm font-medium transition-colors"
+              aria-label="Logout"
+              className="flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-sm font-medium transition-colors"
             >
               <LogOut className="w-4 h-4" />
-              <span>Logout</span>
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </div>
@@ -373,12 +375,12 @@ export default function AdminDashboard() {
         )}
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap border-b border-slate-800 gap-2">
+        <div className="flex overflow-x-auto border-b border-slate-800 gap-1 sm:gap-2 pb-1 md:pb-0">
           {tabs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
-              className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm border-b-2 transition-all ${
+              className={`flex items-center gap-2 px-3.5 sm:px-4 py-3 font-semibold text-xs sm:text-sm border-b-2 transition-all whitespace-nowrap shrink-0 min-h-[44px] ${
                 activeTab === id
                   ? 'border-amber-500 text-amber-400 bg-amber-500/5'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -792,7 +794,7 @@ export default function AdminDashboard() {
             ) : (
               <>
                 {scorecards && (
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
                       <div className="text-xs text-slate-400 uppercase font-semibold">Total Incidents (30d)</div>
                       <div className="text-2xl font-black text-slate-100 mt-1">{scorecards.totalIncidents}</div>
@@ -819,6 +821,8 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                 )}
+
+                <AnalyticsMap heatmap={heatmap} hotspots={hotspots} />
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Privacy-preserving Heatmap */}

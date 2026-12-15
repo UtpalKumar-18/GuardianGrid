@@ -6,6 +6,7 @@ import TrustedContactsTab from '../components/TrustedContactsTab';
 import ProfileTab from '../components/ProfileTab';
 import ResponderTab from '../components/ResponderTab';
 import SOSTriggerOverlay from '../components/SOSTriggerOverlay';
+import MockLocationControl from '../components/MockLocationControl';
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
@@ -14,22 +15,28 @@ export default function Dashboard() {
   const [historyIncidents, setHistoryIncidents] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
+  const loadIncidents = async () => {
+    try {
+      setHistoryLoading(true);
+      const res = await fetch('/api/incidents/history?limit=20');
+      const data = await res.json();
+      if (res.ok) setHistoryIncidents(data.incidents || []);
+    } catch {
+      // Non-fatal
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
   useEffect(() => {
-    if (activeTab !== 'history') return;
-    const loadHistory = async () => {
-      try {
-        setHistoryLoading(true);
-        const res = await fetch('/api/incidents/history');
-        const data = await res.json();
-        if (res.ok) setHistoryIncidents(data.incidents || []);
-      } catch {
-        // Non-fatal
-      } finally {
-        setHistoryLoading(false);
-      }
-    };
-    loadHistory();
+    if (activeTab === 'overview' || activeTab === 'history') {
+      loadIncidents();
+    }
   }, [activeTab]);
+
+  const activeIncidents = historyIncidents.filter(
+    (inc) => !['RESOLVED', 'CANCELLED', 'EXPIRED'].includes(inc.status)
+  );
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -48,27 +55,32 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60 text-sm text-slate-300">
-              <User className="w-4 h-4 text-cyan-400" />
-              <span>{user?.name}</span>
-              <span className="text-xs px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-mono">
+          <div className="flex items-center gap-2 sm:gap-4">
+            <MockLocationControl />
+            <button
+              onClick={() => setActiveTab('profile')}
+              className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60 text-xs sm:text-sm text-slate-300 max-w-[140px] sm:max-w-none"
+            >
+              <User className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="truncate">{user?.name}</span>
+              <span className="hidden sm:inline text-xs px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-mono">
                 {user?.role}
               </span>
-            </div>
+            </button>
             <button
               onClick={logout}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-sm font-medium transition-colors"
+              aria-label="Logout"
+              className="flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-sm font-medium transition-colors min-h-[40px] sm:min-h-0"
             >
               <LogOut className="w-4 h-4" />
-              <span>Logout</span>
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 md:pb-8">
         {/* Prominent SOS Emergency Trigger Banner */}
         <div className="mb-8 p-6 rounded-3xl bg-gradient-to-r from-red-950/80 via-slate-900 to-rose-950/80 border-2 border-red-500/40 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-4">
@@ -91,8 +103,8 @@ export default function Dashboard() {
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap border-b border-slate-800 mb-8 gap-2">
+        {/* Navigation Tabs (Desktop) */}
+        <div className="hidden md:flex flex-wrap border-b border-slate-800 mb-8 gap-2">
           <button
             onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm border-b-2 transition-all ${
@@ -188,29 +200,79 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
-              <h2 className="text-xl font-bold text-slate-100 mb-4 flex items-center gap-2">
-                <Shield className="w-5 h-5 text-cyan-400" />
-                Platform Capabilities
-              </h2>
-
-              <div className="space-y-3 text-sm">
-                {[
-                  { label: 'SOS Trigger — GPS + Idempotency + Multi-Signal Abuse Detection', badge: 'SOS' },
-                  { label: 'Trusted Contacts Management (Add / Remove / Priority Order)', badge: 'Contacts' },
-                  { label: 'Responder Profiles — Admin Verification + Availability + GPS', badge: 'Responders' },
-                  { label: 'Geospatial Discovery, Ranking & Tiered Escalation Worker', badge: 'Dispatch' },
-                  { label: 'Atomic "I\'m Responding" Acceptance & Live Socket.io Rooms', badge: 'Real-Time' },
-                  { label: 'EN_ROUTE → RESPONDER_REACHED → RESOLVED Lifecycle & Privacy Expiry', badge: 'Lifecycle' },
-                  { label: 'Post-Resolution Ratings, Safety Reports & Bayesian Reputation', badge: 'Reputation' },
-                  { label: 'Safety Authority Console — Scorecards, Heatmap & Statistical Hotspots', badge: 'Admin' },
-                ].map(({ label, badge }) => (
-                  <div key={label} className="p-3 rounded-xl bg-slate-800/50 border border-slate-700/50 flex items-center justify-between gap-3">
-                    <span className="text-slate-300 text-xs">{label}</span>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shrink-0">{badge} ✓</span>
-                  </div>
-                ))}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-slate-100 flex items-center gap-2">
+                  <AlertTriangle className={`w-5 h-5 ${activeIncidents.length > 0 ? 'text-red-400 animate-pulse' : 'text-cyan-400'}`} />
+                  {activeIncidents.length > 0 ? 'Active Emergency Incidents' : 'Recent Activity'}
+                </h2>
+                {activeIncidents.length > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-500/20 text-red-400 border border-red-500/30 animate-pulse">
+                    {activeIncidents.length} ACTIVE
+                  </span>
+                )}
               </div>
+
+              {historyLoading ? (
+                <div className="text-sm text-slate-500 py-6 text-center">Checking active incidents...</div>
+              ) : activeIncidents.length > 0 ? (
+                <div className="space-y-3">
+                  {activeIncidents.map((inc) => (
+                    <Link
+                      key={inc._id}
+                      to={`/incident/${inc._id}`}
+                      className="block p-4 rounded-xl bg-red-950/30 hover:bg-red-950/50 border border-red-500/40 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono text-red-300">#{inc._id.slice(-6).toUpperCase()}</span>
+                            <span className="font-bold text-sm text-slate-100">{inc.category}</span>
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30 font-semibold">
+                              {inc.status.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            Triggered {new Date(inc.createdAt).toLocaleString()}
+                            {inc.primaryResponderId?.name ? ` • Responder: ${inc.primaryResponderId.name}` : ' • Searching for responder'}
+                          </div>
+                        </div>
+                        <span className="flex items-center gap-1 text-xs font-bold text-red-300 shrink-0">
+                          Open Live View <ChevronRight className="w-4 h-4" />
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              ) : historyIncidents.length > 0 ? (
+                <div className="space-y-3">
+                  {historyIncidents.slice(0, 3).map((inc) => (
+                    <Link
+                      key={inc._id}
+                      to={`/incident/${inc._id}`}
+                      className="block p-4 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono text-slate-400">#{inc._id.slice(-6).toUpperCase()}</span>
+                            <span className="font-bold text-sm text-slate-100">{inc.category}</span>
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 font-semibold">
+                              {inc.status.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-400">{new Date(inc.createdAt).toLocaleString()}</div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-sm text-slate-400 py-6 text-center">
+                  No active emergencies. Use the <strong className="text-red-400">TRIGGER SOS</strong> button above if you need immediate help.
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -259,6 +321,28 @@ export default function Dashboard() {
           </div>
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 py-1.5 flex items-center justify-around">
+        {[
+          { id: 'overview', label: 'Overview', icon: Shield },
+          { id: 'contacts', label: 'Contacts', icon: Users },
+          { id: 'responder', label: 'Responder', icon: ShieldAlert },
+          { id: 'history', label: 'History', icon: History },
+          { id: 'profile', label: 'Profile', icon: Settings },
+        ].map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setActiveTab(id)}
+            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl min-h-[44px] min-w-[56px] text-[10px] font-semibold transition-colors ${
+              activeTab === id ? 'text-cyan-400 bg-cyan-500/10' : 'text-slate-400'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
 
       {/* SOS Trigger Countdown Overlay Modal */}
       <SOSTriggerOverlay

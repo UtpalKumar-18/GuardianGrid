@@ -194,7 +194,7 @@ export default function ProfileTab() {
                     : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600'
                 }`}
               >
-                <div className="text-xs font-medium">Tier 2: Nearby Responders</div>
+                <div className="text-xs font-medium">Tier 2: Nearby Responders (5 km)</div>
                 <input type="checkbox" checked={escalationTiersEnabled.includes(2)} readOnly className="accent-cyan-500" />
               </div>
 
@@ -206,7 +206,7 @@ export default function ProfileTab() {
                     : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600'
                 }`}
               >
-                <div className="text-xs font-medium">Tier 3: Safety Authority</div>
+                <div className="text-xs font-medium">Tier 3: Extended Responders (10 km)</div>
                 <input type="checkbox" checked={escalationTiersEnabled.includes(3)} readOnly className="accent-cyan-500" />
               </div>
             </div>

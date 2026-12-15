@@ -8,6 +8,7 @@ import {
 import LeafletMap from '../components/LeafletMap';
 import { useAuth } from '../context/AuthContext';
 import { acquireSocket, releaseSocket } from '../utils/socket';
+import { getMockLocation } from '../utils/mockLocation';
 
 const STEPS = [
   { key: 'SOS_TRIGGERED', label: 'SOS Triggered', icon: '🆘' },
@@ -315,28 +316,39 @@ export default function ActiveIncident() {
     if (!isOwner && !isAssignedResponder) return;
     if (isOwner && user.privacySettings?.shareLiveLocationDuringIncident === false) return;
 
+    const pushPoint = async (latitude, longitude) => {
+      const point = { latitude, longitude };
+      if (socketRef.current?.connected) {
+        socketRef.current.emit('sos:location-update', { incidentId: id, point });
+        return;
+      }
+      try {
+        await fetch(`/api/incidents/${id}/location`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(point),
+        });
+      } catch {
+        // Non-fatal
+      }
+    };
+
+    const mock = getMockLocation();
+    if (mock) {
+      pushPoint(mock.lat, mock.lng);
+      const intervalId = setInterval(() => {
+        const currentMock = getMockLocation();
+        if (currentMock) pushPoint(currentMock.lat, currentMock.lng);
+      }, 5000);
+      return () => clearInterval(intervalId);
+    }
+
     const watchId = navigator.geolocation.watchPosition(
       async (pos) => {
         const now = Date.now();
         if (now - lastLocPushRef.current < 5000) return;
         lastLocPushRef.current = now;
-        const point = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-        };
-        if (socketRef.current?.connected) {
-          socketRef.current.emit('sos:location-update', { incidentId: id, point });
-          return;
-        }
-        try {
-          await fetch(`/api/incidents/${id}/location`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(point),
-          });
-        } catch {
-          // Non-fatal
-        }
+        await pushPoint(pos.coords.latitude, pos.coords.longitude);
       },
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000 }
@@ -574,7 +586,7 @@ export default function ActiveIncident() {
               {isAssignedResponder ? 'Responder Incident Controls' : 'Emergency Incident Controls'}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               {isAssignedResponder && incident.status === 'RESPONDER_ASSIGNED' && (
                 <button
                   onClick={() => handleResponderAction('en-route')}
@@ -667,14 +679,14 @@ export default function ActiveIncident() {
             <CheckSquare className="w-4 h-4" />
             Incident Lifecycle Status (§13.1)
           </h3>
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-7 gap-2">
+          <div className="flex overflow-x-auto snap-x gap-2 pb-2 md:pb-0 md:grid md:grid-cols-7">
             {STEPS.map((step, idx) => {
               const isPast = currentStepIndex >= idx;
               const isCurrent = currentStepIndex === idx;
               return (
                 <div
                   key={step.key}
-                  className={`p-3 rounded-xl border text-center transition-all ${
+                  className={`min-w-[96px] md:min-w-0 snap-start p-3 rounded-xl border text-center transition-all shrink-0 ${
                     isCurrent
                       ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 font-bold shadow-lg shadow-cyan-500/10'
                       : isPast
@@ -893,7 +905,7 @@ export default function ActiveIncident() {
         <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitReport}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4"
           >
             <h3 className="text-lg font-bold text-slate-100">Submit Safety Report</h3>
             <div className="space-y-2">
@@ -946,7 +958,7 @@ export default function ActiveIncident() {
         <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleCancelSOS}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4"
           >
             <h3 className="text-lg font-bold text-slate-100">Cancel Emergency SOS</h3>
             <p className="text-xs text-slate-400">

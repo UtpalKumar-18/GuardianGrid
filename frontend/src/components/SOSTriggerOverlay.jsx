@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { AlertTriangle, X, ShieldAlert, MapPin, CheckCircle2 } from 'lucide-react';
+import { getEffectivePosition } from '../utils/mockLocation';
 
 export default function SOSTriggerOverlay({ isOpen, onClose }) {
   const { user } = useAuth();
@@ -15,10 +16,12 @@ export default function SOSTriggerOverlay({ isOpen, onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState('');
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
 
+    submittingRef.current = false;
     setCountdown(defaultSeconds);
     setIsPaused(false);
     setError('');
@@ -30,38 +33,37 @@ export default function SOSTriggerOverlay({ isOpen, onClose }) {
     if (!isOpen || isPaused || countdown <= 0 || submitting) return;
 
     const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          triggerSOS();
-          return 0;
-        }
-        return prev - 1;
-      });
+      setCountdown((prev) => Math.max(0, prev - 1));
     }, 1000);
 
     return () => clearInterval(timer);
   }, [isOpen, isPaused, countdown, submitting]);
 
+  useEffect(() => {
+    if (isOpen && !isPaused && countdown === 0 && !submittingRef.current) {
+      triggerSOS();
+    }
+  }, [isOpen, isPaused, countdown]);
+
   const triggerSOS = async () => {
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError('');
 
-    // Capture Browser Geolocation if available
+    // Capture Mock or Browser Geolocation (required)
     let locationPayload = null;
-    if (navigator.geolocation) {
-      try {
-        const position = await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 4000 });
-        });
-        locationPayload = {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        };
-      } catch (geoErr) {
-        console.warn('Geolocation capture skipped or denied:', geoErr.message);
-      }
+    try {
+      const position = await getEffectivePosition({ timeout: 4000 });
+      locationPayload = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      };
+    } catch (geoErr) {
+      setError('Location is required to send an SOS. Please allow browser GPS or set your location using Mock GPS.');
+      setSubmitting(false);
+      window.dispatchEvent(new CustomEvent('guardiangrid:open-mock-location'));
+      return;
     }
 
     try {
@@ -85,6 +87,7 @@ export default function SOSTriggerOverlay({ isOpen, onClose }) {
       navigate(`/incident/${data.incident._id}`);
     } catch (err) {
       setError(`${err.message}. Retry now or call local emergency services (112 / 911) if unreachable.`);
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -93,7 +96,7 @@ export default function SOSTriggerOverlay({ isOpen, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-slate-900 border-2 border-red-500/40 rounded-3xl w-full max-w-lg p-6 shadow-2xl space-y-6 animate-in fade-in zoom-in duration-200">
+      <div className="bg-slate-900 border-2 border-red-500/40 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-5 sm:space-y-6 animate-in fade-in zoom-in duration-200">
         {/* Top Banner */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">

@@ -225,4 +225,36 @@ describe('Step 2 — Full Lifecycle, Notifications, Cancellation & Incoming Aler
     expect(r2Profile.availability).toBe('available');
     expect(r2Profile.successfulResponses).toBe(1);
   });
+
+  it('dispatches email alerts via nodemailer for trusted contacts with notificationPreference=email', async () => {
+    const victim = await registerUser('Email Victim', 'ev_s2@ex.com');
+    await TrustedContact.create({
+      userId: victim.userId,
+      name: 'Email Contact',
+      relationship: 'Parent',
+      email: 'parent_alert@ex.com',
+      notificationPreference: 'email',
+      priorityOrder: 1,
+    });
+
+    const sosRes = await request(app)
+      .post('/api/incidents/sos')
+      .set('Cookie', victim.cookie)
+      .send({
+        category: 'Medical',
+        location: { latitude: 12.9716, longitude: 77.5946 },
+        autoDispatch: true,
+      });
+
+    expect(sosRes.status).toBe(201);
+    const notif = await Notification.findOne({
+      incidentId: sosRes.body.incident._id,
+      recipientType: 'trustedContact',
+    });
+    expect(notif).not.toBeNull();
+    expect(notif.channel).toBe('email');
+    expect(notif.status).toBe('sent');
+    expect(notif.metadata.emailResult?.sent).toBe(true);
+    expect(notif.metadata.emailResult?.messageId).toBeDefined();
+  });
 });

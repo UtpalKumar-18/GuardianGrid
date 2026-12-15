@@ -102,6 +102,16 @@ nix develop --command npm run build:frontend
 nix develop --command npm run build:admin
 ```
 
+## Containerization (Podman & Compose)
+
+Build and run the full stack (`mongo`, `backend`, `frontend`, `admin`) with Podman Compose:
+
+```bash
+podman compose up --build
+```
+
+CI/CD is configured in [.github/workflows/ci.yml](.github/workflows/ci.yml) to run backend Jest tests, build both Vite SPAs, and verify all three `Containerfile` builds on `main`.
+
 ## Project Boundaries & Known Limitations
 
 - **Web-based platform:** GuardianGrid is a responsive web application, not a native Android/iOS mobile app.
