@@ -112,7 +112,7 @@ const notifyTrustedContacts = async (incidentId) => {
  */
 const discoverAndNotifyResponders = async (
   incidentId,
-  { radiusMeters = MAX_RADIUS_METERS, limit = DEFAULT_TOP_N, isEscalation = false } = {}
+  { radiusMeters = MAX_RADIUS_METERS, limit = DEFAULT_TOP_N, isEscalation = false, initialTier } = {}
 ) => {
   const incident = await EmergencyIncident.findById(incidentId);
   if (!incident) return { success: false, candidates: [] };
@@ -212,17 +212,19 @@ const discoverAndNotifyResponders = async (
 
   let updatedIncident = await EmergencyIncident.findById(incident._id);
   if (updatedIncident && updatedIncident.status === 'ALERTS_SENT') {
+    const resolvedTier = initialTier ?? (isEscalation ? 2 : 1);
     const transition = await transitionIncidentState(incident._id.toString(), {
       toStatus: 'RESPONDER_SEARCHING',
       eventType: 'responder_search_started',
       actorType: 'system',
       updateFields: {
-        escalationTier: 1,
+        escalationTier: resolvedTier,
         lastEscalatedAt: new Date(),
       },
       metadata: {
         radiusMeters,
         notifiedCount: rankedCandidates.length,
+        escalationTier: resolvedTier,
       },
     });
     if (transition.success) {
@@ -230,10 +232,12 @@ const discoverAndNotifyResponders = async (
       emitToIncident(incident._id, 'sos:status-update', {
         incidentId: incident._id.toString(),
         status: 'RESPONDER_SEARCHING',
+        escalationTier: resolvedTier,
       });
       emitToAdmins('admin:incident-update', {
         incidentId: incident._id.toString(),
         status: 'RESPONDER_SEARCHING',
+        escalationTier: resolvedTier,
       });
     }
   }
@@ -267,15 +271,33 @@ const dispatchIncident = async (incidentId) => {
 
   // Tier 1: Only notify trusted contacts if the user has any.
   if (contactResult.contactsCount > 0) {
-    const incident = await EmergencyIncident.findById(incidentId);
-    if (incident && incident.status === 'ALERTS_SENT') {
-      incident.status = 'RESPONDER_SEARCHING';
-      incident.escalationTier = 1;
-      await incident.save();
-    }
+    const transition = await transitionIncidentState(incidentId, {
+      toStatus: 'RESPONDER_SEARCHING',
+      eventType: 'responder_search_started',
+      actorType: 'system',
+      updateFields: {
+        escalationTier: 1,
+        lastEscalatedAt: new Date(),
+      },
+      metadata: {
+        contactsCount: contactResult.contactsCount,
+        escalationTier: 1,
+      },
+    });
+    const updated = transition.success ? transition.incident : await EmergencyIncident.findById(incidentId);
+    emitToIncident(incidentId, 'sos:status-update', {
+      incidentId,
+      status: updated?.status || 'RESPONDER_SEARCHING',
+      escalationTier: 1,
+    });
+    emitToAdmins('admin:incident-update', {
+      incidentId,
+      status: updated?.status || 'RESPONDER_SEARCHING',
+      escalationTier: 1,
+    });
     return {
       success: true,
-      incident,
+      incident: updated,
       contactsCount: contactResult.contactsCount,
       candidates: [],
     };
@@ -285,11 +307,8 @@ const dispatchIncident = async (incidentId) => {
   const discoveryResult = await discoverAndNotifyResponders(incidentId, {
     radiusMeters: 5000,
     isEscalation: true,
+    initialTier: 2,
   });
-  if (discoveryResult.incident) {
-    discoveryResult.incident.escalationTier = 2;
-    await discoveryResult.incident.save();
-  }
   return {
     success: true,
     incident: discoveryResult.incident,

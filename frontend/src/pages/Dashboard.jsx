@@ -231,6 +231,11 @@ export default function Dashboard() {
                             <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30 font-semibold">
                               {inc.status.replace(/_/g, ' ')}
                             </span>
+                            {inc.escalationTier > 0 && (
+                              <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">
+                                Tier {inc.escalationTier}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-400">
                             Triggered {new Date(inc.createdAt).toLocaleString()}

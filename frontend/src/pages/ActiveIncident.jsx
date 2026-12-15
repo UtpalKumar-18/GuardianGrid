@@ -210,6 +210,13 @@ export default function ActiveIncident() {
     fetchIncident(false);
   }, [fetchIncident]);
 
+  // If incident is still in pre-dispatch state, re-validate tier/status from backend
+  useEffect(() => {
+    if (!incident || !['SOS_TRIGGERED', 'ALERTS_SENT'].includes(incident.status)) return;
+    const t = setTimeout(() => fetchIncident(true), 600);
+    return () => clearTimeout(t);
+  }, [incident?.status, fetchIncident]);
+
   const fetchFeedback = useCallback(async () => {
     try {
       const res = await fetch(`/api/incidents/${id}/feedback`);
@@ -519,6 +526,11 @@ export default function ActiveIncident() {
           </div>
 
           <div className="flex items-center gap-2">
+            {isActive && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                {incident.escalationTier > 0 ? `Tier ${incident.escalationTier}` : 'Validating Tier...'}
+              </span>
+            )}
             {isActive && (
               <span
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
@@ -840,6 +852,19 @@ export default function ActiveIncident() {
                 )}
 
                 <div>
+                  <span className="text-xs text-slate-400 uppercase font-semibold">Escalation Tier</span>
+                  <div className="font-semibold text-xs text-amber-300 mt-0.5">
+                    {incident.escalationTier === 1
+                      ? 'Tier 1 — Trusted Contacts'
+                      : incident.escalationTier === 2
+                      ? 'Tier 2 — Nearby Responders'
+                      : incident.escalationTier >= 3
+                      ? `Tier ${incident.escalationTier} — Safety Authority`
+                      : 'Validating with backend...'}
+                  </div>
+                </div>
+
+                <div>
                   <span className="text-xs text-slate-400 uppercase font-semibold">Trigger Time</span>
                   <div className="font-mono text-xs text-slate-300 mt-0.5">
                     {new Date(incident.createdAt).toLocaleString()}
@@ -890,6 +915,11 @@ export default function ActiveIncident() {
               </div>
 
               {isActive && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                {incident.escalationTier > 0 ? `Tier ${incident.escalationTier}` : 'Validating Tier...'}
+              </span>
+            )}
+            {isActive && (
                 <p className="text-[10px] text-slate-500 text-center flex items-center justify-center gap-1">
                   <Activity className="w-3 h-3 text-emerald-400" />
                   {socketConnected ? 'Real-time updates active via Socket.io' : 'Connecting real-time channel...'}
