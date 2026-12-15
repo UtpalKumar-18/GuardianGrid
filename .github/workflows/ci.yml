@@ -39,7 +39,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Build Podman images
@@ -50,7 +49,6 @@ jobs:
           podman build -t ghcr.io/${OWNER}/guardiangrid-admin:latest -t ghcr.io/${OWNER}/guardiangrid-admin:${{ github.sha }} -f admin/Containerfile ./admin
 
       - name: Push images to GHCR
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           podman push ghcr.io/${OWNER}/guardiangrid-backend:latest
