@@ -108,7 +108,7 @@ export default function MockLocationControl() {
             </label>
           </div>
 
-          <div className="mb-2.5 h-44 w-full overflow-hidden rounded-lg border border-slate-700">
+          <div className="relative z-0 isolate mb-2.5 h-44 w-full overflow-hidden rounded-lg border border-slate-700">
             <MapContainer
               center={[numLat, numLng]}
               zoom={11}

@@ -62,7 +62,7 @@ export default function LeafletMap({
     : null;
 
   return (
-    <div className="relative rounded-2xl overflow-hidden border border-slate-800 shadow-xl" style={{ height }}>
+    <div className="relative z-0 isolate rounded-2xl overflow-hidden border border-slate-800 shadow-xl" style={{ height }}>
       <MapContainer
         center={position}
         zoom={15}
