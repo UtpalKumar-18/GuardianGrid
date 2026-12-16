@@ -28,6 +28,9 @@ const notifyTrustedContacts = async (incidentId) => {
   ]);
 
   const notificationDocs = [];
+  const bouncedEmails = [];
+  let deliveredEmailCount = 0;
+
   for (const contact of contacts) {
     let status = contact.phone || contact.email ? 'sent' : 'failed';
     let emailResult = null;
@@ -44,10 +47,17 @@ const notifyTrustedContacts = async (incidentId) => {
           locationAvailable: incident.locationAvailable,
           incidentId: incident._id,
         });
+        if (emailResult?.sent === false || emailResult?.bounced) {
+          status = 'failed';
+          bouncedEmails.push(contact.email);
+        } else if (emailResult?.sent) {
+          deliveredEmailCount += 1;
+        }
       } catch (err) {
         console.error(`[EmailService] Failed to send SOS email to ${contact.email}:`, err.message);
         status = 'failed';
-        emailResult = { sent: false, error: err.message };
+        emailResult = { sent: false, bounced: true, error: err.message };
+        bouncedEmails.push(contact.email);
       }
     }
 
@@ -62,6 +72,7 @@ const notifyTrustedContacts = async (incidentId) => {
         contactName: contact.name,
         relationship: contact.relationship,
         priorityOrder: contact.priorityOrder,
+        ...(contact.email ? { to: contact.email } : {}),
         ...(emailResult ? { emailResult } : {}),
       },
     });
@@ -107,6 +118,9 @@ const notifyTrustedContacts = async (incidentId) => {
     incident: transition.incident,
     contactsCount: contacts.length,
     notifications: notificationDocs,
+    bouncedEmails,
+    hasEmailBounce: bouncedEmails.length > 0,
+    deliveredEmailCount,
   };
 };
 
@@ -276,9 +290,9 @@ const dispatchIncident = async (incidentId) => {
     return { success: false, contactResult, discoveryResult: null };
   }
 
-  // Tier 1: If user has trusted contacts, stay in ALERTS_SENT (Tier 1) and wait
-  // for the Tier 1 window before escalating to Tier 2 (verified, well-rated responders).
-  if (contactResult.contactsCount > 0) {
+  // Tier 1: If user has trusted contacts and no email bounced, stay in ALERTS_SENT (Tier 1)
+  // and wait for the Tier 1 window before escalating to Tier 2 (verified, well-rated responders).
+  if (contactResult.contactsCount > 0 && !contactResult.hasEmailBounce) {
     const current = contactResult.incident || (await EmergencyIncident.findById(incidentId));
     emitToIncident(incidentId, 'sos:status-update', {
       incidentId,
@@ -295,20 +309,60 @@ const dispatchIncident = async (incidentId) => {
       incident: current,
       contactsCount: contactResult.contactsCount,
       candidates: [],
+      bouncedEmails: [],
     };
   }
 
-  // No trusted contacts in Tier 1 -> directly escalate to Tier 2 (5 km radius)
+  if (contactResult.hasEmailBounce) {
+    await IncidentEvent.insertMany([
+      {
+        incidentId,
+        eventType: 'email_bounced',
+        actorType: 'system',
+        metadata: {
+          bouncedEmails: contactResult.bouncedEmails,
+          reason: 'Trusted contact email bounced during Tier 1 dispatch',
+        },
+      },
+      {
+        incidentId,
+        eventType: 'incident_escalated',
+        actorType: 'system',
+        metadata: {
+          previousTier: 1,
+          tier: 2,
+          radiusMeters: 5000,
+          reason: 'Trusted contact email bounced; escalating directly to Tier 2',
+          bouncedEmails: contactResult.bouncedEmails,
+        },
+      },
+    ]);
+  }
+
+  // No trusted contacts or trusted contact email bounced -> directly escalate to Tier 2 (5 km radius)
   const discoveryResult = await discoverAndNotifyResponders(incidentId, {
     radiusMeters: 5000,
     isEscalation: true,
     initialTier: 2,
   });
+
+  if (contactResult.hasEmailBounce) {
+    emitToIncident(incidentId, 'sos:escalated', {
+      incidentId: incidentId.toString(),
+      status: discoveryResult.incident?.status || 'RESPONDER_SEARCHING',
+      escalationTier: 2,
+      radiusMeters: 5000,
+      newlyNotified: discoveryResult.candidates?.length || 0,
+      reason: 'Trusted contact email bounced; escalated directly to Tier 2',
+    });
+  }
+
   return {
     success: true,
     incident: discoveryResult.incident,
-    contactsCount: 0,
+    contactsCount: contactResult.contactsCount,
     candidates: discoveryResult.candidates,
+    bouncedEmails: contactResult.bouncedEmails || [],
   };
 };
 

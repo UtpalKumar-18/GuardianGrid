@@ -2,6 +2,10 @@ const nodemailer = require('nodemailer');
 
 let cachedTransporter = null;
 
+const resetTransporterForTesting = () => {
+  cachedTransporter = null;
+};
+
 const getTransporter = () => {
   if (cachedTransporter) return cachedTransporter;
 
@@ -80,13 +84,30 @@ const sendSosEmailAlert = async ({
     text,
   });
 
+  const mode = process.env.SMTP_HOST ? 'smtp' : 'json_transport';
+  const rejected = Array.isArray(info.rejected) ? info.rejected : [];
+  const accepted = Array.isArray(info.accepted) ? info.accepted : [];
+
+  if (rejected.length > 0 || (process.env.SMTP_HOST && accepted.length === 0)) {
+    return {
+      sent: false,
+      bounced: true,
+      rejected: rejected.length > 0 ? rejected : [to],
+      error: `Recipient rejected by SMTP server: ${(rejected.length > 0 ? rejected : [to]).join(', ')}`,
+      messageId: info.messageId,
+      mode,
+    };
+  }
+
   return {
     sent: true,
+    bounced: false,
     messageId: info.messageId,
-    mode: process.env.SMTP_HOST ? 'smtp' : 'json_transport',
+    mode,
   };
 };
 
 module.exports = {
   sendSosEmailAlert,
+  resetTransporterForTesting,
 };

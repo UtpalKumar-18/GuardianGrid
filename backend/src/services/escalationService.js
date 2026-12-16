@@ -4,6 +4,7 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 const { transitionIncidentState } = require('./lifecycleService');
 const { discoverAndNotifyResponders, notifyIncidentClosed } = require('./notificationService');
+const { checkForBouncedIncidents } = require('./bounceService');
 const { emitToIncident, emitToAdmins, closeIncidentRoom } = require('../sockets/socketServer');
 
 const ESCALATION_DEFAULTS = {
@@ -21,7 +22,12 @@ let isProcessing = false;
 /**
  * Escalate a RESPONDER_SEARCHING incident from Tier 1 to Tier 2 (wider responder pool).
  */
-const escalateToTier2 = async (incident, radiusMeters, now) => {
+const escalateToTier2 = async (
+  incident,
+  radiusMeters,
+  now,
+  reason = 'No resolution within Tier 1 trusted-contact window; escalating to verified responders'
+) => {
   const claimed = await EmergencyIncident.findOneAndUpdate(
     {
       _id: incident._id,
@@ -42,7 +48,7 @@ const escalateToTier2 = async (incident, radiusMeters, now) => {
       previousTier: incident.escalationTier || 1,
       tier: 2,
       radiusMeters,
-      reason: 'No resolution within Tier 1 trusted-contact window; escalating to verified responders',
+      reason,
     },
   });
 
@@ -191,12 +197,77 @@ const processEscalations = async (options = {}) => {
     primaryResponderId: null,
   });
 
-  const summary = { checked: openIncidents.length, tier2: 0, tier3: 0, expired: 0 };
+  const summary = { checked: openIncidents.length, tier2: 0, tier3: 0, expired: 0, bounced: 0 };
+
+  const tier1Incidents = openIncidents.filter(
+    (inc) => inc.status === 'ALERTS_SENT' && (inc.escalationTier || 1) <= 1
+  );
+  const bounceMap = new Map();
+  const shouldCheckBounces =
+    typeof options.bounceChecker === 'function' ||
+    (options.checkBounces !== false && process.env.NODE_ENV !== 'test');
+
+  if (tier1Incidents.length > 0 && shouldCheckBounces) {
+    const checker = options.bounceChecker || checkForBouncedIncidents;
+    try {
+      const bounces = await checker(tier1Incidents);
+      for (const b of bounces || []) {
+        if (b?.incidentId) {
+          bounceMap.set(b.incidentId.toString(), b.bouncedEmail || null);
+        }
+      }
+    } catch (err) {
+      console.error('[EscalationWorker] Bounce check failed:', err.message);
+    }
+  }
 
   for (const incident of openIncidents) {
     const owner = await User.findById(incident.userId).select('emergencyPreferences');
     const tiers = owner?.emergencyPreferences?.escalationTiersEnabled;
     const enabledTiers = Array.isArray(tiers) && tiers.length > 0 ? tiers : [1, 2, 3];
+
+    const incIdStr = incident._id.toString();
+    if (bounceMap.has(incIdStr) && (incident.escalationTier || 1) <= 1) {
+      const bouncedEmail = bounceMap.get(incIdStr);
+      await Notification.updateMany(
+        {
+          incidentId: incident._id,
+          recipientType: 'trustedContact',
+          ...(bouncedEmail ? { 'metadata.to': bouncedEmail } : {}),
+        },
+        {
+          $set: {
+            status: 'failed',
+            'metadata.bounced': true,
+            ...(bouncedEmail ? { 'metadata.bouncedEmail': bouncedEmail } : {}),
+          },
+        }
+      );
+      await IncidentEvent.create({
+        incidentId: incident._id,
+        eventType: 'email_bounced',
+        actorType: 'system',
+        metadata: {
+          bouncedEmail,
+          reason: 'Trusted contact email bounced asynchronously (DSN)',
+        },
+      });
+      summary.bounced += 1;
+
+      if (enabledTiers.includes(2)) {
+        if (
+          await escalateToTier2(
+            incident,
+            cfg.tier2RadiusMeters,
+            now,
+            'Trusted contact email bounced; escalating directly to Tier 2'
+          )
+        ) {
+          summary.tier2 += 1;
+        }
+        continue;
+      }
+    }
 
     const anchor = incident.lastEscalatedAt || incident.createdAt;
     const elapsedMs = now.getTime() - new Date(anchor).getTime();
