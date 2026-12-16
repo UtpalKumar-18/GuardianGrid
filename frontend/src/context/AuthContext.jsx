@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { fetchMeWithRetry } from '../utils/authFetch';
 
 const AuthContext = createContext(null);
 
@@ -10,18 +11,16 @@ export const AuthProvider = ({ children }) => {
   const fetchMe = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/users/me', {
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const res = await fetchMeWithRetry();
       if (res.ok) {
         const data = await res.json();
         setUser(data.user);
         setError(null);
-      } else {
+      } else if (res.status === 401 || res.status === 403) {
         setUser(null);
       }
     } catch (err) {
-      setUser(null);
+      // Keep existing user state on transient network failure during restart
     } finally {
       setLoading(false);
     }

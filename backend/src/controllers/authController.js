@@ -51,6 +51,7 @@ const setTokenCookies = (res, accessToken, refreshToken) => {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax',
+    path: '/',
     maxAge: 15 * 60 * 1000, // 15 minutes
   });
 
@@ -58,6 +59,7 @@ const setTokenCookies = (res, accessToken, refreshToken) => {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax',
+    path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
 };
@@ -68,6 +70,7 @@ const clearTokenCookies = (res) => {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax',
+    path: '/',
   };
   res.clearCookie('accessToken', cookieOpts);
   res.clearCookie('refreshToken', cookieOpts);
@@ -229,6 +232,7 @@ const refreshToken = async (req, res, next) => {
 
     return res.status(200).json({
       message: 'Token refreshed',
+      user: user.toJSON(),
     });
   } catch (error) {
     return res.status(401).json({

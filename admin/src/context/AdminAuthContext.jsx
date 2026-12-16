@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { fetchMeWithRetry } from '../utils/authFetch';
 
 const AdminAuthContext = createContext(null);
 
@@ -10,7 +11,7 @@ export const AdminAuthProvider = ({ children }) => {
   const fetchMe = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/users/me');
+      const res = await fetchMeWithRetry();
       if (res.ok) {
         const data = await res.json();
         if (data.user?.role === 'admin') {
@@ -20,11 +21,11 @@ export const AdminAuthProvider = ({ children }) => {
           setAdminUser(null);
           setError('Access denied: Account does not have Safety Authority Admin role');
         }
-      } else {
+      } else if (res.status === 401 || res.status === 403) {
         setAdminUser(null);
       }
     } catch (err) {
-      setAdminUser(null);
+      // Keep existing adminUser state on transient network failure during restart
     } finally {
       setLoading(false);
     }
