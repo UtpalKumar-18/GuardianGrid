@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import ActiveIncident from './pages/ActiveIncident';
+import MagicRespond from './pages/MagicRespond';
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -79,6 +80,7 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/respond/:token" element={<MagicRespond />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

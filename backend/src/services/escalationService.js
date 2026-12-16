@@ -33,6 +33,7 @@ const escalateToTier2 = async (
       _id: incident._id,
       status: { $in: ['ALERTS_SENT', 'RESPONDER_SEARCHING'] },
       primaryResponderId: null,
+      'primaryContactResponder.contactId': null,
       escalationTier: { $lte: 1 },
     },
     { $set: { escalationTier: 2, lastEscalatedAt: now } },
@@ -195,6 +196,7 @@ const processEscalations = async (options = {}) => {
   const openIncidents = await EmergencyIncident.find({
     status: { $in: ['ALERTS_SENT', 'RESPONDER_SEARCHING', 'ESCALATED'] },
     primaryResponderId: null,
+    'primaryContactResponder.contactId': null,
   });
 
   const summary = { checked: openIncidents.length, tier2: 0, tier3: 0, expired: 0, bounced: 0 };

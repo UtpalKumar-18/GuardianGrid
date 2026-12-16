@@ -7,6 +7,7 @@ const User = require('../models/User');
 const { rankResponder, MAX_RADIUS_METERS } = require('./rankingService');
 const { transitionIncidentState } = require('./lifecycleService');
 const { sendSosEmailAlert } = require('./emailService');
+const { createMagicLinkForContact } = require('./magicLinkService');
 const { emitToUser, emitToIncident, emitToAdmins } = require('../sockets/socketServer');
 
 const DEFAULT_TOP_N = 5;
@@ -37,6 +38,10 @@ const notifyTrustedContacts = async (incidentId) => {
 
     if (contact.email) {
       try {
+        const { magicLinkUrl } = await createMagicLinkForContact({
+          incidentId: incident._id,
+          contact,
+        });
         emailResult = await sendSosEmailAlert({
           to: contact.email,
           contactName: contact.name,
@@ -46,6 +51,7 @@ const notifyTrustedContacts = async (incidentId) => {
           location: incident.location,
           locationAvailable: incident.locationAvailable,
           incidentId: incident._id,
+          magicLinkUrl,
         });
         if (emailResult?.sent === false || emailResult?.bounced) {
           status = 'failed';

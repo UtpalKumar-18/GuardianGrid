@@ -1,8 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const incidentController = require('../controllers/incidentController');
+const magicLinkController = require('../controllers/magicLinkController');
 const feedbackController = require('../controllers/feedbackController');
 const { authenticateToken } = require('../middleware/authMiddleware');
+
+// Public, token-scoped routes for Trusted Contacts responding via email magic link
+router.get('/magic/:token', magicLinkController.getMagicIncident);
+router.post('/magic/:token/accept', magicLinkController.acceptMagicIncident);
+router.patch('/magic/:token/status', magicLinkController.updateMagicIncidentStatus);
+router.post('/magic/:token/location', magicLinkController.postMagicIncidentLocation);
 
 router.use(authenticateToken);
 

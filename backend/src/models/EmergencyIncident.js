@@ -79,6 +79,16 @@ const emergencyIncidentSchema = new mongoose.Schema(
       ref: 'User',
       default: null,
     },
+    primaryContactResponder: {
+      contactId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'TrustedContact',
+        default: null,
+      },
+      name: { type: String, default: null },
+      relationship: { type: String, default: null },
+      acceptedAt: { type: Date, default: null },
+    },
     escalationTier: {
       type: Number,
       default: 0,

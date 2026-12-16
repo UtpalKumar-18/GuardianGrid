@@ -46,6 +46,7 @@ const sendSosEmailAlert = async ({
   location,
   locationAvailable,
   incidentId,
+  magicLinkUrl,
 }) => {
   if (!to) return { skipped: true, reason: 'NO_EMAIL' };
 
@@ -70,6 +71,7 @@ const sendSosEmailAlert = async ({
     `Category: ${category || 'Personal Danger'}`,
     description ? `Details: ${description}` : null,
     locationText,
+    magicLinkUrl ? `\nRespond to this incident (no account required): ${magicLinkUrl}` : null,
     '',
     'Please attempt to reach them or contact local emergency services if they are unreachable.',
   ]
